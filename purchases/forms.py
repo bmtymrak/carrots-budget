@@ -1,7 +1,7 @@
 from django import forms
 from django.forms import BaseFormSet, BaseModelFormSet, ModelForm, formset_factory, modelformset_factory
 
-from .models import Purchase, Category, Subcategory, Income, RecurringPurchase, Receipt
+from .models import ActivityKind, Purchase, Category, Subcategory, Income, RecurringPurchase, Receipt
 from budgets.models import BudgetItem, YearlyBudget
 
 
@@ -10,6 +10,8 @@ def date_picker_widget(attrs=None):
 
 
 class PurchaseForm(ModelForm):
+    activity_kind = forms.ChoiceField(choices=[("", "Choose savings action (spending needs no choice)"), *ActivityKind.choices], required=False, label="Activity")
+
     def __init__(self, *args, **kwargs):
         self.user = kwargs.pop("user")
         self.date = kwargs.pop("date", None)
@@ -61,7 +63,15 @@ class PurchaseForm(ModelForm):
             self.fields["date"].widget = date_picker_widget(
                 {"placeholder": "Date", "size": "10"}
             )
-        self.fields["savings"].label = "Savings"
+        self.instance.user = self.user
+
+    def clean(self):
+        cleaned = super().clean()
+        # Ordinary entries need no extra choice. Savings categories still require
+        # a compatible explicit action at the serialized save boundary.
+        if not cleaned.get("activity_kind"):
+            cleaned["activity_kind"] = self.instance.activity_kind or ActivityKind.EXPENSE
+        return cleaned
 
     class Meta:
         model = Purchase
@@ -73,7 +83,7 @@ class PurchaseForm(ModelForm):
             "location",
             "category",
             "subcategory",
-            "savings",
+            "activity_kind",
             "notes",
         ]
 
@@ -87,7 +97,7 @@ class ReceiptForm(ModelForm):
 class ReceiptPurchaseForm(PurchaseForm):
     class Meta:
         model = Purchase
-        fields = ["item", "amount", "category", "subcategory", "savings", "notes"]
+        fields = ["item", "amount", "category", "subcategory", "activity_kind", "notes"]
 
 
 class BaseReceiptPurchaseFormSet(BaseModelFormSet):
@@ -140,12 +150,15 @@ class IncomeForm(ModelForm):
 
 
 class RecurringPurchaseForm(ModelForm):
+    activity_kind = forms.ChoiceField(choices=ActivityKind.choices, label="Activity")
+
     def __init__(self, *args, **kwargs):
         self.user = kwargs.pop("user")
         super().__init__(*args, **kwargs)
         self.fields["category"].queryset = Category.objects.filter(user=self.user)
         self.fields["category"].empty_label = "Category"
-        
+        self.instance.user = self.user
+
         self.fields["item"].widget.attrs.update(placeholder="Item", size="20")
         self.fields["amount"].widget.attrs.update(placeholder="Amount")
         self.fields["source"].widget.attrs.update(placeholder="Source", size="20")
@@ -162,6 +175,7 @@ class RecurringPurchaseForm(ModelForm):
             "location",
             "notes",
             "is_active",
+            "activity_kind",
         ]
 
 

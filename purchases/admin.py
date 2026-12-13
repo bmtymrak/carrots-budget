@@ -32,3 +32,19 @@ admin.site.register(Category)
 admin.site.register(Subcategory)
 admin.site.register(Income)
 admin.site.register(RecurringPurchase, RecurringPurchaseAdmin)
+
+
+# Finance mutations use the application workflows so shared validation runs.
+class FinanceReadOnlyAdmin(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+for model in (Category, Purchase, Income, RecurringPurchase, Receipt):
+    admin.site.unregister(model)
+    admin.site.register(model, FinanceReadOnlyAdmin)

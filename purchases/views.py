@@ -490,6 +490,7 @@ def recurring_purchase_add_to_month(request, year, month):
                         category=selected_purchase["category"],
                         notes=selected_purchase["notes"],
                         savings=False,
+                        activity_kind=recurring.activity_kind,
                         recurring_purchase=recurring,
                     )
                 )

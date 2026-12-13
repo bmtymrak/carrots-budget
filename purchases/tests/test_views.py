@@ -1,3 +1,4 @@
+from purchases.tests.factories import create_purchase, ensure_budget_match
 import datetime
 from urllib.parse import quote
 
@@ -28,6 +29,7 @@ class PurchaseViewTests(TestCase):
         )
         self.client.login(username='testuser', password='testpass123')
         self.category = CategoryFactory(user=self.user)
+        ensure_budget_match(self.user, self.category, datetime.date.today())
         self.subcategory = SubcategoryFactory(user=self.user)
 
     def test_purchase_create_get_without_next_uses_purchase_list(self):
@@ -154,7 +156,8 @@ class PurchaseViewTests(TestCase):
             source="Old Store",
             location="Old Location",
         )
-        first = Purchase.objects.create(
+        first = create_purchase(
+            activity_kind="expense",
             user=self.user,
             receipt=receipt,
             item="First",
@@ -165,7 +168,8 @@ class PurchaseViewTests(TestCase):
             category=self.category,
             subcategory=self.subcategory,
         )
-        second = Purchase.objects.create(
+        second = create_purchase(
+            activity_kind="expense",
             user=self.user,
             receipt=receipt,
             item="Second",
@@ -199,13 +203,15 @@ class PurchaseViewTests(TestCase):
         self.assertContains(response, "Sibling notes")
 
     def test_purchase_edit_keeps_receipt_metadata_in_sync(self):
+        ensure_budget_match(self.user, self.category, datetime.date(2024, 2, 5))
         receipt = Receipt.objects.create(
             user=self.user,
             date=datetime.date(2024, 1, 1),
             source="Old Store",
             location="Old Location",
         )
-        first = Purchase.objects.create(
+        first = create_purchase(
+            activity_kind="expense",
             user=self.user,
             receipt=receipt,
             item="First",
@@ -216,7 +222,8 @@ class PurchaseViewTests(TestCase):
             category=self.category,
             subcategory=self.subcategory,
         )
-        second = Purchase.objects.create(
+        second = create_purchase(
+            activity_kind="expense",
             user=self.user,
             receipt=receipt,
             item="Second",
@@ -276,7 +283,8 @@ class PurchaseViewTests(TestCase):
 
     def test_deleting_last_purchase_removes_orphaned_receipt(self):
         receipt = Receipt.objects.create(user=self.user, date=datetime.date(2024, 1, 1))
-        purchase = Purchase.objects.create(
+        purchase = create_purchase(
+            activity_kind="expense",
             user=self.user,
             receipt=receipt,
             item="Delete me",
@@ -304,6 +312,7 @@ class PurchaseListViewTests(TestCase):
         self.user.save()
         self.client.force_login(self.user)
         self.category = CategoryFactory(user=self.user)
+        ensure_budget_match(self.user, self.category, datetime.date.today())
 
     def test_purchase_list_orders_by_date_descending(self):
         older_purchase = PurchaseFactory(
@@ -458,13 +467,11 @@ class PurchaseListViewTests(TestCase):
             date=datetime.date(2024, 1, 15),
         )
 
-        matching_purchase_ids = [purchase.pk for purchase in filtered_purchases]
-        Purchase.objects.filter(pk__in=matching_purchase_ids).update(
-            created_at=timezone.make_aware(datetime.datetime(2024, 3, 31, 23, 59, 59))
-        )
-        Purchase.objects.filter(pk=out_of_range_purchase.pk).update(
-            created_at=timezone.make_aware(datetime.datetime(2024, 4, 1, 0, 0, 0))
-        )
+        for purchase in filtered_purchases:
+            purchase.created_at = timezone.make_aware(datetime.datetime(2024, 3, 31, 23, 59, 59))
+            purchase.save(update_fields=["created_at"])
+        out_of_range_purchase.created_at = timezone.make_aware(datetime.datetime(2024, 4, 1, 0, 0, 0))
+        out_of_range_purchase.save(update_fields=["created_at"])
 
         response = self.client.get(
             reverse("purchase_list"),
@@ -588,6 +595,7 @@ class IncomeViewTests(TestCase):
         )
         self.client.login(username='testuser', password='testpass123')
         self.category = CategoryFactory(user=self.user)
+        ensure_budget_match(self.user, self.category, datetime.date.today())
 
     def test_income_create_view(self):
         response = self.client.post(
@@ -647,6 +655,7 @@ class RecurringPurchaseViewTests(TestCase):
         )
         self.client.login(username='testuser', password='testpass123')
         self.category = CategoryFactory(user=self.user)
+        ensure_budget_match(self.user, self.category, datetime.date.today())
 
     def _management_form_data(self, total_forms):
         return {
@@ -664,6 +673,11 @@ class RecurringPurchaseViewTests(TestCase):
 
         for index, row in enumerate(rows):
             recurring = row['recurring']
+            category_id = row.get('category', recurring.category_id)
+            if row.get('selected', True) and str(category_id).isdigit():
+                category = Category.objects.filter(pk=category_id, user=self.user).first()
+                date = datetime.date.fromisoformat(row.get('date', '2024-01-01'))
+                ensure_budget_match(self.user, category, date)
             data[f'form-{index}-recurring_purchase_id'] = str(
                 row.get('recurring_purchase_id', recurring.pk)
             )
@@ -701,6 +715,7 @@ class RecurringPurchaseViewTests(TestCase):
                 'location': 'Online',
                 'notes': 'Monthly subscription',
                 'is_active': True,
+                'activity_kind': 'expense',
                 'next': '/'
             }
         )
@@ -742,6 +757,7 @@ class RecurringPurchaseViewTests(TestCase):
                 'location': 'New Location',
                 'notes': 'Updated notes',
                 'is_active': True,
+                'activity_kind': 'expense',
                 'next': '/'
             }
         )
@@ -846,7 +862,8 @@ class RecurringPurchaseViewTests(TestCase):
         )
         
         # Create an existing purchase with the recurring_purchase FK set
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=self.user,
             item='Netflix',
             date=datetime.date(2024, 1, 15),
@@ -953,7 +970,8 @@ class RecurringPurchaseViewTests(TestCase):
             amount=Decimal('15.99')
         )
 
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=self.user,
             item='Netflix',
             date=datetime.date(2024, 1, 10),
@@ -1108,7 +1126,8 @@ class RecurringPurchaseViewTests(TestCase):
         )
         other_category = CategoryFactory(user=other_user)
 
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=self.user,
             item='Netflix',
             date=datetime.date(2024, 1, 10),

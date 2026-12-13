@@ -1,3 +1,4 @@
+from purchases.tests.factories import create_purchase, ensure_budget_match
 import datetime
 from urllib.parse import quote
 
@@ -194,6 +195,7 @@ class TestMonthlyBudgetDetailView(TestCase):
         category = Category.objects.create(user=self.user1, name="Monthly category")
         subcategory = Subcategory.objects.create(user=self.user1, name="Monthly subcategory")
         year = self.yearly_budget_user1.date.year
+        ensure_budget_match(self.user1, category, datetime.date(year, 1, 1))
         self.client.login(email="testuser1@test.com", password="testpass123")
 
         response = self.client.post(
@@ -293,31 +295,36 @@ class TestBudgetItemDetailView(TestCase):
             savings=False,
         )
 
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.user1,
             date=cls.budget_date,
             item="Item 1",
             category=cls.category_user1,
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.user1,
             date=cls.budget_date,
             item="Item 2",
             category=cls.category_user1,
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.user1,
             date=cls.budget_date,
             item="Item 3",
             category=cls.category_user1,
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.user2,
             date=cls.budget_date,
             item="Item 1",
             category=cls.category_user2,
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.user2,
             date=cls.budget_date,
             item="Item 2",
@@ -408,37 +415,6 @@ class TestBudgetItemDeleteView(TestCase):
             user=cls.user2, name="Test category"
         )
 
-        Purchase.objects.create(
-            user=cls.user1,
-            date=datetime.datetime.today(),
-            item="Item 1",
-            category=cls.category_user1,
-        )
-        Purchase.objects.create(
-            user=cls.user1,
-            date=datetime.datetime.today(),
-            item="Item 2",
-            category=cls.category_user1,
-        )
-        Purchase.objects.create(
-            user=cls.user1,
-            date=datetime.datetime.today(),
-            item="Item 3",
-            category=cls.category_user1,
-        )
-        Purchase.objects.create(
-            user=cls.user2,
-            date=datetime.datetime.today(),
-            item="Item 1",
-            category=cls.category_user2,
-        )
-        Purchase.objects.create(
-            user=cls.user2,
-            date=datetime.datetime.today(),
-            item="Item 2",
-            category=cls.category_user2,
-        )
-
         data_user1 = {"category": cls.category_user1, "amount": 100}
 
         form_user1 = BudgetItemForm(data_user1, user=cls.user1)
@@ -455,6 +431,42 @@ class TestBudgetItemDeleteView(TestCase):
 
         BudgetItem.create_items_and_rollovers(
             cls.user2, datetime.datetime.now().year, form_user2
+        )
+
+        create_purchase(
+            activity_kind="expense",
+            user=cls.user1,
+            date=datetime.datetime.today(),
+            item="Item 1",
+            category=cls.category_user1,
+        )
+        create_purchase(
+            activity_kind="expense",
+            user=cls.user1,
+            date=datetime.datetime.today(),
+            item="Item 2",
+            category=cls.category_user1,
+        )
+        create_purchase(
+            activity_kind="expense",
+            user=cls.user1,
+            date=datetime.datetime.today(),
+            item="Item 3",
+            category=cls.category_user1,
+        )
+        create_purchase(
+            activity_kind="expense",
+            user=cls.user2,
+            date=datetime.datetime.today(),
+            item="Item 1",
+            category=cls.category_user2,
+        )
+        create_purchase(
+            activity_kind="expense",
+            user=cls.user2,
+            date=datetime.datetime.today(),
+            item="Item 2",
+            category=cls.category_user2,
         )
 
     def test_redirect_if_not_logged_in(self):
@@ -488,7 +500,7 @@ class TestBudgetItemDeleteView(TestCase):
         self.assertEqual(200, response.status_code)
         self.assertTemplateUsed(response, "budgets/budgetitem_delete.html")
 
-    def test_correct_item_deleted(self):
+    def test_item_with_transactions_cannot_be_deleted(self):
         self.client.login(email="testuser1@test.com", password="testpass123")
 
         response = self.client.post(
@@ -503,8 +515,9 @@ class TestBudgetItemDeleteView(TestCase):
             {"delete-all": True},
         )
 
-        self.assertEqual(BudgetItem.objects.filter(user=self.user1).count(), 0)
-        self.assertEqual(Rollover.objects.filter(user=self.user1).count(), 0)
+        self.assertContains(response, "supports purchases or income")
+        self.assertEqual(BudgetItem.objects.filter(user=self.user1).count(), 12)
+        self.assertEqual(Rollover.objects.filter(user=self.user1).count(), 1)
         self.assertEqual(BudgetItem.objects.filter(user=self.user2).count(), 12)
         self.assertEqual(Rollover.objects.filter(user=self.user2).count(), 1)
 
@@ -990,7 +1003,8 @@ class ExpenseSourceViewTests(TestCase):
     def test_monthly_page_reads_sources_without_creating_monthly_sources(self):
         self.create_source("Bank statement")
         monthly_source_count = MonthlyExpenseSource.objects.count()
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=self.user,
             date=datetime.date(2026, 1, 5),
             source="Unrelated purchase source",

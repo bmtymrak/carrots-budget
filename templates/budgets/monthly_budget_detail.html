@@ -32,10 +32,14 @@
 <div class="monthly-budget-main">
     <section class="metric-strip" aria-label="Complete monthly summary">
         <article><span>Budgeted</span><strong class="{{ total_budgeted|negative_class }}">${{ total_budgeted|floatformat:"-2" }}</strong></article>
+        <article><span>Total spent</span><strong>${{ total_actual_spent|floatformat:"-2" }}</strong></article>
+        <article class="metric-strip-accent"><span>Income</span><strong class="{{ total_income.amount|negative_class }}">${{ total_income.amount|floatformat:"-2" }}</strong></article>
+        <article class="metric-strip-accent"><span>Remaining</span><strong class="{{ total_remaining|negative_class }}">${{ total_remaining|floatformat:"-2" }}</strong></article>
+
         <article><span>Spent</span><strong class="{{ total_spent|negative_class }}">${{ total_spent|floatformat:"-2" }}</strong></article>
-        <article><span>Saved</span><strong class="{{ total_saved.amount|negative_class }}">${{ total_saved.amount|floatformat:"-2" }}</strong></article>
-        <article><span>Income</span><strong class="{{ total_income.amount|negative_class }}">${{ total_income.amount|floatformat:"-2" }}</strong></article>
-        <article><span>Remaining</span><strong class="{{ total_remaining|negative_class }}">${{ total_remaining|floatformat:"-2" }}</strong></article>
+        <article><span>Contributions</span><strong>${{ total_contributions|floatformat:"-2" }}</strong></article>
+        <article><span>Added to savings</span><strong class="{{ total_saved.amount|negative_class }}">${{ total_saved.amount|floatformat:"-2" }}</strong></article>
+        <article><span>Budgeted income minus spending and contributions</span><strong class="{{ budgeted_income_spent_diff|negative_class }}">${{ budgeted_income_spent_diff|floatformat:"-2" }}</strong></article>
     </section>
 
     <section class="card-base">
@@ -48,7 +52,7 @@
         </div>
         <div class="data-grid-scroll data-grid-scroll--budget-monthly" role="region" aria-label="Monthly budget category data" tabindex="0">
             <div class="data-grid data-grid--budget-monthly card-table-header">
-                <div class="card-table-heading"><span class="visually-hidden">Category</span></div><div class="card-table-heading">Budgeted</div><div class="card-table-heading">Spent / saved</div><div class="card-table-heading">Remaining</div><div class="card-table-heading">Usage</div><div class="visually-hidden">Actions</div>
+                <div class="card-table-heading"><span class="visually-hidden">Category</span></div><div class="card-table-heading">Budgeted</div><div class="card-table-heading">Spent / contributed</div><div class="card-table-heading">Remaining</div><div class="card-table-heading">Usage</div><div class="visually-hidden">Actions</div>
             </div>
             <div class="budget-group-row">Spending categories</div>
             {% for budget_item in budget_items %}
@@ -62,15 +66,15 @@
             <div class="data-grid data-grid--budget-monthly budget-subtotal">
                 <div class="card-table-subtotal">Spending total</div><div class="card-table-subtotal {{ total_spending_budgeted.amount|negative_class }}">${{ total_spending_budgeted.amount|floatformat:"-2" }}</div><div class="card-table-subtotal {{ total_spending_spent.amount|negative_class }}">${{ total_spending_spent.amount|floatformat:"-2" }}</div><div class="card-table-subtotal {{ total_spending_remaining.amount|negative_class }}">${{ total_spending_remaining.amount|floatformat:"-2" }}</div><div></div><div></div>
             </div>
-            <div class="budget-group-row">Savings categories</div>
+            <div class="budget-group-row">Savings categories · Contribution progress</div>
             {% for budget_item in savings_items %}
                 {% include "budgets/_monthly_budget_item_grid_row.html" with budget_item=budget_item activity_amount=budget_item.saved year=monthly_budget.date.year month=monthly_budget.date.month return_url=request.path only %}
             {% empty %}<p class="empty-state">No savings categories.</p>{% endfor %}
             <div class="data-grid data-grid--budget-monthly budget-subtotal">
-                <div class="card-table-subtotal">Savings total</div><div class="card-table-subtotal {{ total_savings_budgeted.amount|negative_class }}">${{ total_savings_budgeted.amount|floatformat:"-2" }}</div><div class="card-table-subtotal {{ total_saved.amount|negative_class }}">${{ total_saved.amount|floatformat:"-2" }}</div><div class="card-table-subtotal {{ total_savings_remaining.amount|negative_class }}">${{ total_savings_remaining.amount|floatformat:"-2" }}</div><div></div><div></div>
+                <div class="card-table-subtotal">Savings total</div><div class="card-table-subtotal {{ total_savings_budgeted.amount|negative_class }}">${{ total_savings_budgeted.amount|floatformat:"-2" }}</div><div class="card-table-subtotal {{ total_saved.amount|negative_class }}">${{ total_contributions|floatformat:"-2" }}</div><div class="card-table-subtotal {{ total_savings_remaining.amount|negative_class }}">{{ total_savings_remaining.amount|contribution_status }}</div><div>{{ savings_usage|contribution_progress }}</div><div></div>
             </div>
             <div class="data-grid data-grid--budget-monthly budget-totals">
-                <div class="card-table-heading">Total</div><div class="card-table-heading {{ total_budgeted|negative_class }}">${{ total_budgeted|floatformat:"-2" }}</div><div class="card-table-heading {{ total_spent_saved|negative_class }}">${{ total_spent_saved|floatformat:"-2" }}</div><div class="card-table-heading {{ total_remaining|negative_class }}">${{ total_remaining|floatformat:"-2" }}</div><div></div><div></div>
+                <div class="card-table-heading">Total</div><div class="card-table-heading {{ total_budgeted|negative_class }}">${{ total_budgeted|floatformat:"-2" }}</div><div class="card-table-heading {{ total_spent_saved|negative_class }}">${{ total_plan_usage|floatformat:"-2" }}</div><div class="card-table-heading {{ total_remaining|negative_class }}">${{ total_remaining|floatformat:"-2" }}</div><div></div><div></div>
             </div>
         </div>
     </section>

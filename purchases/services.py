@@ -1,8 +1,7 @@
 from django.core.exceptions import ValidationError
-from django.db import transaction
-from django.utils import timezone
 
 from .models import Purchase, Receipt
+from .finance import finance_write, validate_entry
 
 
 def _validate_purchase_user(user, purchase):
@@ -22,7 +21,12 @@ def save_purchases_with_receipts(user, purchases):
 
     first_purchase = purchases[0]
 
-    with transaction.atomic():
+    with finance_write(user):
+        for purchase in purchases:
+            purchase.date = first_purchase.date
+            purchase.source = first_purchase.source
+            purchase.location = first_purchase.location
+            validate_entry(purchase)
         receipt = Receipt.objects.create(
             user=user,
             date=first_purchase.date,
@@ -31,6 +35,7 @@ def save_purchases_with_receipts(user, purchases):
         )
         for purchase in purchases:
             purchase.receipt = receipt
+            purchase.date = first_purchase.date
             purchase.source = first_purchase.source
             purchase.location = first_purchase.location
             purchase.save()
@@ -48,7 +53,9 @@ def save_purchases_with_individual_receipts(user, purchases):
         _validate_purchase_user(user, purchase)
 
     receipts = []
-    with transaction.atomic():
+    with finance_write(user):
+        for purchase in purchases:
+            validate_entry(purchase)
         for purchase in purchases:
             receipt = Receipt.objects.create(
                 user=user,
@@ -74,7 +81,7 @@ def save_receipt_with_purchases(receipt, purchases):
         if purchase.receipt_id != receipt.pk:
             raise ValidationError("Purchase does not belong to this receipt.")
 
-    with transaction.atomic():
+    with finance_write(receipt.user_id):
         locked_receipt = Receipt.objects.select_for_update().get(
             pk=receipt.pk,
             user_id=receipt.user_id,
@@ -94,12 +101,13 @@ def save_receipt_with_purchases(receipt, purchases):
         locked_receipt.date = receipt.date
         locked_receipt.source = receipt.source
         locked_receipt.location = receipt.location
-        locked_receipt.save()
-
         for purchase in purchases:
             purchase.date = locked_receipt.date
             purchase.source = locked_receipt.source
             purchase.location = locked_receipt.location
+            validate_entry(purchase)
+        locked_receipt.save()
+        for purchase in purchases:
             purchase.save()
 
     return receipt
@@ -107,7 +115,7 @@ def save_receipt_with_purchases(receipt, purchases):
 
 def save_purchase_with_receipt(purchase):
     """Save an edited purchase and keep its receipt metadata in sync."""
-    with transaction.atomic():
+    with finance_write(purchase.user_id):
         if not purchase.receipt_id:
             purchase.save()
             return purchase
@@ -116,17 +124,18 @@ def save_purchase_with_receipt(purchase):
             pk=purchase.receipt_id,
             user_id=purchase.user_id,
         )
+        siblings = list(Purchase.objects.filter(receipt_id=receipt.pk).exclude(pk=purchase.pk))
+        for sibling in siblings:
+            sibling.date = purchase.date
+            sibling.source = purchase.source
+            sibling.location = purchase.location
+        for line in [purchase, *siblings]:
+            validate_entry(line)
         purchase.save()
-        Receipt.objects.filter(pk=receipt.pk).update(
-            date=purchase.date,
-            source=purchase.source,
-            location=purchase.location,
-            updated_at=timezone.now(),
-        )
-        Purchase.objects.filter(receipt_id=receipt.pk).exclude(pk=purchase.pk).update(
-            date=purchase.date,
-            source=purchase.source,
-            location=purchase.location,
-            updated_at=timezone.now(),
-        )
+        receipt.date = purchase.date
+        receipt.source = purchase.source
+        receipt.location = purchase.location
+        receipt.save()
+        for sibling in siblings:
+            sibling.save()
         return purchase

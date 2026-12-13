@@ -34,7 +34,7 @@ class TestYearlyBudget(TestCase):
     def test_unique_constraint(self):
         YearlyBudget.objects.create(user=self.user1, date=datetime.date.today())
 
-        with self.assertRaises(IntegrityError):
+        with self.assertRaises(ValidationError):
             YearlyBudget.objects.create(user=self.user1, date=datetime.date.today())
 
 
@@ -57,7 +57,7 @@ class TestMonthlyBudget(TestCase):
         )
 
     def test_unique_constraint(self):
-        with self.assertRaises(IntegrityError):
+        with self.assertRaises(ValidationError):
             MonthlyBudget.objects.create(
                 user=self.user1,
                 date=self.monthly_budget.date,

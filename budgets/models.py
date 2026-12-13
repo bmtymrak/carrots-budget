@@ -6,9 +6,10 @@ from django.core.exceptions import ValidationError
 from django.db.models.functions import Lower
 
 from purchases.models import Category
+from purchases.finance import FinanceModel
 
 
-class YearlyBudget(models.Model):
+class YearlyBudget(FinanceModel):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -39,7 +40,7 @@ class YearlyBudget(models.Model):
         ordering = ["date"]
 
 
-class MonthlyBudget(models.Model):
+class MonthlyBudget(FinanceModel):
     monthly = models.BooleanField(null=True, blank=True, default=True)
     date = models.DateField()
     expected_income = models.DecimalField(
@@ -172,7 +173,7 @@ class MonthlyExpenseSource(models.Model):
         ]
 
 
-class BudgetItem(models.Model):
+class BudgetItem(FinanceModel):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -251,7 +252,7 @@ class BudgetItem(models.Model):
         ]
 
 
-class Rollover(models.Model):
+class Rollover(FinanceModel):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,

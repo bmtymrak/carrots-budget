@@ -24,7 +24,7 @@
                     {% endif %}
                     <div class="modal-field">{{ form.category.errors }}{{ form.category.label_tag }}{{ form.category }}</div>
                     <div class="modal-field">{{ form.subcategory.errors }}{{ form.subcategory.label_tag }}{{ form.subcategory }}</div>
-                    <div class="modal-field modal-field--check">{{ form.savings.errors }}{{ form.savings }}{{ form.savings.label_tag }}</div>
+                    {% if form.activity_kind %}<div class="modal-field">{{ form.activity_kind.errors }}{{ form.activity_kind.label_tag }}{{ form.activity_kind }}</div>{% endif %}
                     <div class="modal-field">{{ form.notes.errors }}{{ form.notes.label_tag }}{{ form.notes }}</div>
                 </div>
                 {% if not forloop.first %}<button class="remove-purchase remove-purchase--desktop" type="button" data-remove-purchase aria-label="Remove purchase {{ forloop.counter }}"><img src="{% static "images/trash.svg" %}" alt="" aria-hidden="true"></button>{% endif %}

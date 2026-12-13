@@ -548,3 +548,11 @@
     opacity: 1;
     background: var(--color-surface);
 }
+
+.activity-detail {
+    display: block;
+    margin-top: 0.25rem;
+    font-size: 0.8rem;
+    font-weight: normal;
+    line-height: 1.4;
+}

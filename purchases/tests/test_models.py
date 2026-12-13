@@ -22,6 +22,7 @@ class RecurringPurchaseModelTests(TestCase):
 
     def test_recurring_purchase_creation(self):
         recurring = RecurringPurchase.objects.create(
+            activity_kind="expense",
             user=self.user,
             item="Netflix",
             amount=Decimal("15.99"),
@@ -48,6 +49,7 @@ class RecurringPurchaseModelTests(TestCase):
 
     def test_recurring_purchase_default_is_active(self):
         recurring = RecurringPurchase.objects.create(
+            activity_kind="expense",
             user=self.user,
             item="Test",
             amount=Decimal("10.00"),
@@ -75,6 +77,7 @@ class ReceiptModelTests(TestCase):
         )
         receipt = Receipt.objects.create(user=owner, date=datetime.date(2024, 1, 1))
         purchase = Purchase(
+            activity_kind="expense",
             user=other_user,
             receipt=receipt,
             item="Cross-user purchase",

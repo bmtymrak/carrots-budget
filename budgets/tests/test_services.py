@@ -1,3 +1,4 @@
+from purchases.tests.factories import create_purchase
 import datetime
 from decimal import Decimal
 
@@ -95,35 +96,40 @@ class BudgetServiceMonthlyContextTests(TestCase):
             savings=True,
         )
 
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.user,
             category=cls.spending_category,
             date=datetime.date(cls.year, 1, 15),
             amount=Decimal("125.00"),
             item="January spending",
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="contribution",
             user=cls.user,
             category=cls.savings_category,
             date=datetime.date(cls.year, 1, 20),
             amount=Decimal("30.00"),
             item="January saving",
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.user,
             category=None,
             date=datetime.date(cls.year, 1, 25),
             amount=Decimal("20.00"),
             item="Uncategorized purchase",
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.user,
             category=cls.spending_category,
             date=datetime.date(cls.year, 2, 1),
             amount=Decimal("900.00"),
             item="Next month spending",
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.other_user,
             category=other_category,
             date=datetime.date(cls.year, 1, 15),
@@ -271,28 +277,32 @@ class BudgetServiceYearlyContextTests(TestCase):
             amount=Decimal("50.00"),
         )
 
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.user,
             category=cls.category,
             date=datetime.date(cls.year, 1, 15),
             amount=Decimal("10.00"),
             item="January purchase",
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.user,
             category=cls.category,
             date=datetime.date(cls.year, 2, 29),
             amount=Decimal("20.00"),
             item="YTD boundary purchase",
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.user,
             category=cls.category,
             date=datetime.date(cls.year, 3, 1),
             amount=Decimal("999.00"),
             item="After YTD boundary purchase",
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=cls.user,
             category=cls.category,
             date=datetime.date(cls.year + 1, 1, 1),
@@ -333,7 +343,8 @@ class BudgetServiceYearlyContextTests(TestCase):
         self.assertEqual(item["category"], self.category.pk)
         self.assertEqual(item["amount_total"], Decimal("300.00"))
         self.assertEqual(item["spent"], Decimal("1029.00"))
-        self.assertEqual(item["diff"], Decimal("-687.00"))
+        self.assertEqual(item["diff"], Decimal("-717.00"))
+        self.assertEqual(item["fund_balance"], Decimal("-687.00"))
         self.assertEqual(item["amount_total_ytd"], Decimal("200.00"))
         self.assertEqual(item["spent_ytd"], Decimal("30.00"))
         self.assertEqual(item["diff_ytd"], Decimal("177.00"))
@@ -342,7 +353,7 @@ class BudgetServiceYearlyContextTests(TestCase):
 
         self.assertEqual(context["total_budgeted"], Decimal("300.00"))
         self.assertEqual(context["total_spent_saved"], Decimal("1029.00"))
-        self.assertEqual(context["total_remaining"], Decimal("-687.00"))
+        self.assertEqual(context["total_remaining"], Decimal("-717.00"))
         self.assertEqual(context["total_budgeted_ytd"], Decimal("200.00"))
         self.assertEqual(context["total_spent_saved_ytd"], Decimal("30.00"))
         self.assertEqual(context["total_remaining_ytd"], Decimal("177.00"))
@@ -351,14 +362,16 @@ class BudgetServiceYearlyContextTests(TestCase):
         self.assertEqual(context["ytd_month_name"], "February")
 
     def test_uncategorized_purchases_update_full_year_and_ytd_totals_once(self):
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=self.user,
             category=None,
             date=datetime.date(self.year, 1, 20),
             amount=Decimal("8.00"),
             item="YTD uncategorized purchase",
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=self.user,
             category=None,
             date=datetime.date(self.year, 3, 20),
@@ -378,14 +391,14 @@ class BudgetServiceYearlyContextTests(TestCase):
         )
         self.assertEqual(context["total_spending_spent"], Decimal("1048.00"))
         self.assertEqual(context["total_spending_spent_ytd"], Decimal("38.00"))
-        self.assertEqual(context["total_spending_remaining"], Decimal("-706.00"))
+        self.assertEqual(context["total_spending_remaining"], Decimal("-736.00"))
         self.assertEqual(
             context["total_spending_remaining_current_year"], Decimal("-736.00")
         )
         self.assertEqual(context["total_spending_remaining_ytd"], Decimal("169.00"))
         self.assertEqual(context["total_spent_saved"], Decimal("1048.00"))
         self.assertEqual(context["total_spent_saved_ytd"], Decimal("38.00"))
-        self.assertEqual(context["total_remaining"], Decimal("-706.00"))
+        self.assertEqual(context["total_remaining"], Decimal("-736.00"))
         self.assertEqual(context["total_remaining_current_year"], Decimal("-736.00"))
         self.assertEqual(context["total_remaining_ytd"], Decimal("169.00"))
         self.assertEqual(context["spending_usage"], 349)
@@ -401,7 +414,8 @@ class BudgetServiceYearlyContextTests(TestCase):
         self.assertEqual(context["total_income_spent_diff"], Decimal("-1036.00"))
 
     def test_all_null_uncategorized_amounts_are_listed_and_count_as_zero(self):
-        purchase = Purchase.objects.create(
+        purchase = create_purchase(
+            activity_kind="expense",
             user=self.user,
             category=None,
             date=datetime.date(self.year, 1, 20),
@@ -439,7 +453,8 @@ class BudgetServiceYearlyContextTests(TestCase):
             (datetime.date(self.year, 2, 29), Decimal("20.00")),
             (datetime.date(self.year, 3, 1), Decimal("40.00")),
         ):
-            Purchase.objects.create(
+            create_purchase(
+                activity_kind="contribution",
                 user=self.user,
                 category=savings_category,
                 date=date,

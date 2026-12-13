@@ -70,6 +70,7 @@ MIDDLEWARE = [
     "debug_toolbar.middleware.DebugToolbarMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
+    "purchases.middleware.FinanceWriteMiddleware",
 ]
 
 ROOT_URLCONF = "project.urls"
@@ -114,7 +115,7 @@ WSGI_APPLICATION = "project.wsgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        "NAME": env("CARROTS_DB_PATH", default=str(BASE_DIR / "db.sqlite3")),
     }
 }
 
@@ -203,3 +204,8 @@ if env("ENVIRONMENT") == "production":
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_REFERRER_POLICY = "same-origin"
+
+
+# Recovery switch: retain typed data/schema and pause writes without falling back
+# to older code that cannot interpret the recorded activity kinds.
+FINANCE_WRITES_PAUSED = env.bool("FINANCE_WRITES_PAUSED", default=False)

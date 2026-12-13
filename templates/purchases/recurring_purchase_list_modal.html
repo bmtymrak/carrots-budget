@@ -9,6 +9,7 @@
             <div class="modal-form-grid recurring-create-grid">
                 <div class="modal-field">{{ form.item.errors }}{{ form.item.label_tag }}{{ form.item }}</div>
                 <div class="modal-field">{{ form.amount.errors }}{{ form.amount.label_tag }}{{ form.amount }}</div>
+                {% if form.activity_kind %}<div class="modal-field">{{ form.activity_kind.errors }}{{ form.activity_kind.label_tag }}{{ form.activity_kind }}</div>{% endif %}
                 <div class="modal-field">{{ form.category.errors }}{{ form.category.label_tag }}{{ form.category }}</div>
                 <div class="modal-field">{{ form.source.errors }}{{ form.source.label_tag }}{{ form.source }}</div>
                 <div class="modal-field">{{ form.location.errors }}{{ form.location.label_tag }}{{ form.location }}</div>
@@ -23,7 +24,7 @@
     <div class="financial-table-scroll" role="region" aria-label="Saved recurring purchases" tabindex="0"><table class="financial-table financial-table--wide">
         <thead><tr><th>Item</th><th>Amount</th><th>Category</th><th>Source</th><th>Location</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody>{% for recurring in recurring_purchases %}<tr>
-            <td><strong>{{ recurring.item }}</strong></td><td class="{{ recurring.amount|negative_class }}">${{ recurring.amount|floatformat:"-2" }}</td><td>{{ recurring.category }}</td><td>{{ recurring.source }}</td><td>{{ recurring.location }}</td><td>{% if recurring.is_active %}<span class="status-active">Active</span>{% else %}Paused{% endif %}</td>
+            <td><strong>{{ recurring.item }}</strong>{% if recurring.activity_kind %}<small class="activity-detail">{{ recurring.get_activity_kind_display }}</small>{% endif %}</td><td class="{{ recurring.amount|negative_class }}">${{ recurring.amount|floatformat:"-2" }}</td><td>{{ recurring.category }}</td><td>{{ recurring.source }}</td><td>{{ recurring.location }}</td><td>{% if recurring.is_active %}<span class="status-active">Active</span>{% else %}Paused{% endif %}</td>
             <td class="financial-table-actions"><div class="edit-links-container">{% url "recurring_purchase_edit" pk=recurring.id as recurring_edit_url %}{% url "recurring_purchase_delete" pk=recurring.id as recurring_delete_url %}{% include "_includes/icon_action.html" with action_label="Edit recurring purchase" action_url=recurring_edit_url return_url=next icon_path="images/edit-pencil.svg" only %}{% include "_includes/icon_action.html" with action_label="Delete recurring purchase" action_url=recurring_delete_url return_url=next icon_path="images/trash.svg" only %}</div></td>
         </tr>{% endfor %}</tbody>
     </table></div>
