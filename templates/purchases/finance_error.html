@@ -1,4 +1,3 @@
-<div class="modal-header"><h2>Change could not be saved</h2></div>
-<div class="modal-body" role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}<p>Close this message and reopen the form to correct or retry the change.</p></div>
-
-<button type="button" class="modal-cancel" data-modal-close>Close</button>
+<div class="modal-content-header"><h2>Change could not be saved</h2></div>
+<div class="modal-content-body" role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}</div>
+<div class="modal-content-footer"><button type="button" class="modal-cancel" data-modal-close>Close</button></div>

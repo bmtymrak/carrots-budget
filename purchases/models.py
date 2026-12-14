@@ -4,7 +4,7 @@ from django.db.models.fields.related import ForeignKey
 from django.core.exceptions import ValidationError
 
 
-from .finance import FinanceModel, finance_write
+from .finance import FinanceModel
 
 
 class ActivityKind(models.TextChoices):
@@ -101,7 +101,7 @@ class Purchase(FinanceModel):
     location = models.CharField(max_length=250, blank=True)
     category = models.ForeignKey(
         Category,
-        on_delete=models.SET_NULL,
+        on_delete=models.RESTRICT,
         null=True,
         blank=True,
         related_name="purchases",
@@ -142,11 +142,6 @@ class Purchase(FinanceModel):
         super().clean()
         self._validate_receipt_owner()
 
-    def save(self, *args, **kwargs):
-        with finance_write(self.user_id):
-            self._validate_receipt_owner()
-            return super().save(*args, **kwargs)
-    
     class Meta:
         constraints = [
             models.CheckConstraint(condition=models.Q(activity_kind__isnull=True) | models.Q(activity_kind__in=ActivityKind.values), name="purchase_valid_activity"),
@@ -202,7 +197,7 @@ class RecurringPurchase(FinanceModel):
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     category = models.ForeignKey(
         Category,
-        on_delete=models.PROTECT,
+        on_delete=models.RESTRICT,
         related_name="recurring_purchases",
     )
     source = models.CharField(max_length=250, blank=True)

@@ -61,6 +61,22 @@ test.describe("finance demo", () => {
         }
     })
 
+    test("invalid savings amounts show an inline error and keep the receipt editable", async ({page}) => {
+        await page.goto(`${base}/budgets/2026/1`)
+        await page.getByRole("button", {name: "+ Add purchase", exact: true}).first().click()
+        const modal = page.locator("#modal-content")
+        await modal.locator('[name="form-0-date"]').fill("2026-01-20")
+        await modal.locator('[name="form-0-amount"]').fill("0")
+        await modal.locator('[name="form-0-category"]').selectOption({label: "Home repair"})
+        await modal.locator('[name="form-0-activity_kind"]').selectOption("contribution")
+        await modal.locator('button[type="submit"]').click()
+        await expect(modal).toContainText("Enter a savings amount greater than zero.")
+        await expect(modal.locator("form")).toHaveCount(1)
+        await expect(modal.locator('[name="form-0-activity_kind"]')).toHaveValue("contribution")
+        await modal.locator("#add-form").click()
+        await expect(modal.locator('[name="form-1-activity_kind"]')).toBeVisible()
+    })
+
     test("receipt savings choice is explicit, validated, and retained on row cloning", async ({page}) => {
         await page.goto(`${base}/budgets/2026/1`)
         await page.getByRole("button", {name: "+ Add purchase", exact: true}).first().click()

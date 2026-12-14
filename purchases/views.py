@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db.models import Exists, OuterRef, Q, Sum
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse_lazy, reverse
@@ -451,6 +452,7 @@ def recurring_purchase_add_to_month(request, year, month):
             "location": p.location,
             "category": p.category,
             "category_id": p.category_id,
+            "activity_label": p.get_activity_kind_display(),
             "notes": p.notes,
         }
         for p in already_added_purchases
@@ -471,6 +473,11 @@ def recurring_purchase_add_to_month(request, year, month):
             data=request.POST,
             **formset_kwargs,
         )
+
+        # Each form binds by position. A deleted or paused definition can leave
+        # more submitted rows than there are active definitions to bind.
+        if formset.total_form_count() > len(recurring_purchases):
+            raise ValidationError("Recurring purchases changed. Reopen the list and review your selections.")
 
         if formset.is_valid():
             purchases_to_create = []

@@ -1,0 +1,14 @@
+{% extends "_layouts/app.html" %}
+
+{% block header %}<h1 class="page-title">Change could not be saved</h1>{% endblock %}
+
+{% block body %}
+<div role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}</div>
+{% with params=request.resolver_match.kwargs %}
+    {% if params.year and params.month %}
+        <a href="{% url 'monthly_detail' year=params.year month=params.month %}">Return to monthly budget</a>
+    {% else %}
+        <a href="{% url 'yearly_list' %}">Return to budgets</a>
+    {% endif %}
+{% endwith %}
+{% endblock %}

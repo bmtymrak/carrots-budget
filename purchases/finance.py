@@ -5,6 +5,7 @@ for finance models. Supported writes use save()/delete() within finance_write.
 """
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import copy
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -121,7 +122,7 @@ def validate_budget_item(item):
         raise ValidationError("The category type conflicts with recorded activity in this year.")
 
 
-def validate_model(instance):
+def validate_model(instance, old):
     from .models import Purchase, Income, RecurringPurchase
     from budgets.models import BudgetItem, MonthlyBudget, YearlyBudget, Rollover
     if isinstance(instance, (Purchase, Income, RecurringPurchase)):
@@ -139,13 +140,9 @@ def validate_model(instance):
     elif isinstance(instance, Rollover):
         if instance.category.user_id != instance.user_id or instance.yearly_budget.user_id != instance.user_id:
             raise ValidationError("Rollover must belong to the category and year owner.")
-    if instance.pk:
-        old = type(instance).objects.get(pk=instance.pk)
-        if old.user_id != instance.user_id:
-            raise ValidationError("Finance record ownership cannot be changed.")
-        if isinstance(instance, (MonthlyBudget, YearlyBudget)):
-            if old.date != instance.date or (isinstance(instance, MonthlyBudget) and old.yearly_budget_id != instance.yearly_budget_id):
-                raise ValidationError("Existing budget periods cannot be moved; create a new period instead.")
+    if old and isinstance(instance, (MonthlyBudget, YearlyBudget)):
+        if old.date != instance.date or (isinstance(instance, MonthlyBudget) and old.yearly_budget_id != instance.yearly_budget_id):
+            raise ValidationError("Existing budget periods cannot be moved; create a new period instead.")
 
 
 def protect_deletion(instance):
@@ -178,7 +175,7 @@ class FinanceQuerySet(models.QuerySet):
         with transaction.atomic():
             # Acquire the write boundary before reading the objects to validate.
             get_user_model().objects.filter(pk__in=self.values("user_id")).update(**{get_user_model()._meta.pk.name: F("pk")})
-            for instance in self:
+            for instance in self.all():
                 protect_deletion(instance)
             return super().delete()
 
@@ -189,34 +186,51 @@ class FinanceModel(models.Model):
     class Meta:
         abstract = True
 
-    def save(self, *args, **kwargs):
+    def save(self, force_insert=False, force_update=False, using=None, update_fields=None):
         with finance_write(self.user_id):
-            # Direct ORM callers may pass strings, just as Django's fields allow.
-            for name in ("amount", "date"):
-                if hasattr(self, name):
-                    setattr(self, name, self._meta.get_field(name).to_python(getattr(self, name)))
             old = type(self).objects.filter(pk=self.pk).first() if self.pk else None
             if old and old.user_id != self.user_id:
                 raise ValidationError("Finance record ownership cannot be changed.")
+
+            # Validate the row Django will actually persist. Excluded fields can
+            # contain unrelated local edits or values from before the lock.
+            candidate = self
+            if update_fields is not None:
+                update_fields = frozenset(update_fields)
+                if not update_fields:
+                    return
+                if old:
+                    candidate = copy(old)
+                    for field in self._meta.concrete_fields:
+                        if field.name in update_fields or field.attname in update_fields:
+                            setattr(candidate, field.attname, getattr(self, field.attname))
+            for name in ("amount", "date"):
+                if hasattr(candidate, name):
+                    field = self._meta.get_field(name)
+                    setattr(candidate, name, field.to_python(getattr(candidate, name)))
+
             from budgets.models import BudgetItem
-            if isinstance(self, BudgetItem) and old and old.savings != self.savings:
-                fields = kwargs.get("update_fields")
-                if fields is not None and "savings" not in fields:
-                    raise ValidationError("Include the category type in the update or reload the budget item.")
-                if old.category_id != self.category_id or old.monthly_budget_id != self.monthly_budget_id:
+            if isinstance(candidate, BudgetItem) and old and old.savings != candidate.savings:
+                if old.category_id != candidate.category_id or old.monthly_budget_id != candidate.monthly_budget_id:
                     raise ValidationError("Change category and type separately; reassignment must use the destination year's type.")
-                year = self.monthly_budget.date.year
-                if transactions(self.user_id, self.category_id, year):
+                year = candidate.monthly_budget.date.year
+                if transactions(candidate.user_id, candidate.category_id, year):
                     raise ValidationError("Category type is locked after any purchase or income exists in this year.")
-                peers = BudgetItem.objects.filter(user_id=self.user_id, category_id=self.category_id,
-                                                 monthly_budget__date__year=year).exclude(pk=self.pk)
+                peers = BudgetItem.objects.filter(user_id=candidate.user_id, category_id=candidate.category_id,
+                                                 monthly_budget__date__year=year).exclude(pk=candidate.pk)
                 # Deliberate internal bulk exception, after serialization and
                 # the whole-year transaction-existence check. Amounts/notes stay put.
-                models.QuerySet.update(peers, savings=self.savings)
-            validate_model(self)
-            return super().save(*args, **kwargs)
+                models.QuerySet.update(peers, savings=candidate.savings)
+            validate_model(candidate, old)
+            return super().save(
+                force_insert=force_insert, force_update=force_update,
+                using=using, update_fields=update_fields,
+            )
 
     def delete(self, *args, **kwargs):
         with finance_write(self.user_id):
+            # Django's collector and pre_delete signals use this instance too.
+            # Reload after locking so they see the current category and period.
+            self.refresh_from_db(from_queryset=type(self).objects.filter(user_id=self.user_id))
             protect_deletion(self)
             return super().delete(*args, **kwargs)

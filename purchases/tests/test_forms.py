@@ -133,6 +133,7 @@ class TestRecurringPurchaseAddToMonthFormSet(TestCase):
             data={
                 **self._management_form_data(1),
                 "form-0-selected": "on",
+                "form-0-expected_kind": self.recurring.activity_kind,
                 "form-0-recurring_purchase_id": str(self.recurring.pk),
                 "form-0-date": "2024-01-15",
                 "form-0-amount": "19.99",
@@ -163,11 +164,13 @@ class TestRecurringPurchaseAddToMonthFormSet(TestCase):
             data={
                 **self._management_form_data(2),
                 "form-0-selected": "on",
+                "form-0-expected_kind": self.recurring.activity_kind,
                 "form-0-recurring_purchase_id": str(self.recurring.pk),
                 "form-0-date": "2024-01-15",
                 "form-0-amount": "19.99",
                 "form-0-category": str(self.user1_category.pk),
                 "form-1-selected": "on",
+                "form-1-expected_kind": self.recurring.activity_kind,
                 "form-1-recurring_purchase_id": str(self.recurring.pk),
                 "form-1-date": "2024-01-16",
                 "form-1-amount": "20.99",
@@ -203,6 +206,7 @@ class TestRecurringPurchaseAddToMonthFormSet(TestCase):
             data={
                 **self._management_form_data(1),
                 "form-0-selected": "on",
+                "form-0-expected_kind": self.recurring.activity_kind,
                 "form-0-recurring_purchase_id": str(self.recurring.pk),
                 "form-0-date": "2024-01-15",
                 "form-0-amount": "15.99",
@@ -221,6 +225,7 @@ class TestRecurringPurchaseAddToMonthFormSet(TestCase):
             data={
                 **self._management_form_data(1),
                 "form-0-selected": "on",
+                "form-0-expected_kind": self.recurring.activity_kind,
                 "form-0-recurring_purchase_id": str(self.recurring.pk),
                 "form-0-date": "2024-01-15",
                 "form-0-amount": "",
@@ -239,6 +244,7 @@ class TestRecurringPurchaseAddToMonthFormSet(TestCase):
             data={
                 **self._management_form_data(1),
                 "form-0-selected": "on",
+                "form-0-expected_kind": self.recurring.activity_kind,
                 "form-0-recurring_purchase_id": str(self.recurring.pk),
                 "form-0-date": "2024-02-15",
                 "form-0-amount": "15.99",
@@ -265,6 +271,7 @@ class TestRecurringPurchaseAddToMonthFormSet(TestCase):
             data={
                 **self._management_form_data(1),
                 "form-0-selected": "on",
+                "form-0-expected_kind": self.recurring.activity_kind,
                 "form-0-recurring_purchase_id": str(other_recurring.pk),
                 "form-0-date": "2024-01-15",
                 "form-0-amount": "15.99",

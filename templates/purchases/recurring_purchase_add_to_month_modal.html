@@ -13,9 +13,9 @@
             <div class="recurring-choice-list">
             {% for row_form in formset %}
                 <div class="recurring-choice-row{% if row_form.already_added %} is-unavailable{% endif %}" data-recurring-row data-already-added="{{ row_form.already_added|yesno:"true,false" }}">
-                    {{ row_form.recurring_purchase_id }}
+                    {{ row_form.recurring_purchase_id }}{{ row_form.expected_kind }}
                     <div>{{ row_form.selected }}<span class="visually-hidden">Select {{ row_form.recurring_purchase.item }}</span></div>
-                    <strong>{{ row_form.recurring_purchase.item }}</strong>
+                    <strong>{{ row_form.recurring_purchase.item }}<small class="activity-detail">{% if row_form.already_added %}{{ row_form.existing_details.activity_label }}{% else %}{{ row_form.recurring_purchase.get_activity_kind_display }}{% endif %}</small></strong>
                     <span class="choice-category">{{ row_form.recurring_purchase.category|default:"Uncategorized" }}</span>
                     <span class="choice-source">{{ row_form.recurring_purchase.source }}</span>
                     <strong class="choice-amount {{ row_form.amount.value|default:row_form.recurring_purchase.amount|negative_class }}">${{ row_form.amount.value|default:row_form.recurring_purchase.amount|floatformat:"-2" }}</strong>
@@ -28,7 +28,7 @@
                         <div class="modal-field">{{ row_form.notes.errors }}{{ row_form.notes.label_tag }}{{ row_form.notes }}</div>
                     </div></div>
                     <span class="choice-status">{% if row_form.already_added %}Added{% else %}Eligible{% endif %}</span>
-                    <div class="recurring-row-errors">{{ row_form.non_field_errors }}</div>
+                    <div class="recurring-row-errors">{{ row_form.recurring_purchase_id.errors }}{{ row_form.non_field_errors }}</div>
                 </div>
             {% endfor %}
             </div>

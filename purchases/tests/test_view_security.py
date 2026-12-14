@@ -111,7 +111,8 @@ class TransactionEndpointSecurityTests(TestCase):
             ('recurring_purchase_edit', [recurring.pk], 'post', recurring_data, listing),
             ('recurring_purchase_delete', [recurring.pk], 'delete', {}, listing),
             ('recurring_purchase_add_to_month', [2025, 1], 'post', {
-                **formset_data, 'form-0-recurring_purchase_id': recurring.pk, 'form-0-selected': 'on',
+                **formset_data, 'form-0-expected_kind': recurring.activity_kind,
+                'form-0-recurring_purchase_id': recurring.pk, 'form-0-selected': 'on',
             }, reverse('monthly_detail', args=[2025, 1])),
         ]
         for name, args, method, payload, fallback in cases:

@@ -678,6 +678,7 @@ class RecurringPurchaseViewTests(TestCase):
                 category = Category.objects.filter(pk=category_id, user=self.user).first()
                 date = datetime.date.fromisoformat(row.get('date', '2024-01-01'))
                 ensure_budget_match(self.user, category, date)
+            data[f'form-{index}-expected_kind'] = recurring.activity_kind
             data[f'form-{index}-recurring_purchase_id'] = str(
                 row.get('recurring_purchase_id', recurring.pk)
             )

@@ -15,6 +15,7 @@ class FinanceMigrationTests(TransactionTestCase):
     old = ("purchases", "0010_receipt_purchase_receipt_and_more")
     checkpoint = ("purchases", "0011_purchase_activity_kind")
     new = ("purchases", "0012_require_reviewed_activity")
+    latest = ("purchases", "0013_restrict_category_deletion")
     budgets = ("budgets", "0007_expensesource_monthlyexpensesource")
 
     def migrate(self, target):
@@ -27,7 +28,7 @@ class FinanceMigrationTests(TransactionTestCase):
         # guards before restoring the final schema for other test classes.
         from django.core.management import call_command
         call_command("flush", verbosity=0, interactive=False)
-        self.migrate(self.new)
+        self.migrate(self.latest)
         super().tearDown()
 
     def legacy(self):

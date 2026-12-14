@@ -259,6 +259,64 @@ class FinanceWriteTests(ActivityFixture, TestCase):
             BudgetItem.objects.filter(user=self.user).delete()
         self.assertEqual(BudgetItem.objects.filter(user=self.user).count(), 2)
 
+    def test_partial_saves_validate_persisted_category_and_kind_together(self):
+        purchase = self.purchase()
+        purchase.category = self.spending
+        purchase.activity_kind = K.EXPENSE
+        for field in ("category", "category_id", "activity_kind"):
+            with self.subTest(field=field), self.assertRaisesMessage(ValidationError, "Activity must match"):
+                purchase.save(update_fields=[field])
+        self.assertEqual(self.yearly()["total_contributions"], 30)
+        purchase.save(update_fields=["category_id", "activity_kind"])
+        self.assertEqual(self.yearly()["total_actual_spent"], 30)
+
+    def test_stale_partial_save_uses_new_month_and_preserves_local_edits(self):
+        purchase = self.purchase()
+        stale = Purchase.objects.get(pk=purchase.pk)
+        february = self.year.monthly_budgets.get(date__month=2)
+        self.budget(self.savings, "50", True, february)
+        purchase.date = february.date
+        purchase.save(update_fields=["date"])
+        stale.category = self.spending
+        stale.activity_kind = K.EXPENSE
+        with self.assertRaisesMessage(ValidationError, "exactly one budget item"):
+            stale.save(update_fields=["category", "activity_kind"])
+        stale.notes = "Keep this"
+        stale.save(update_fields=["notes"])
+        self.assertEqual(stale.category, self.spending)
+        purchase.refresh_from_db()
+        self.assertEqual((purchase.category, purchase.date, purchase.notes),
+                         (self.savings, february.date, "Keep this"))
+
+    def test_stale_instance_cannot_delete_reassigned_budget_with_activity(self):
+        stale = BudgetItem.objects.get(pk=self.saving_item.pk)
+        new = Category.objects.create(user=self.user, name="Travel")
+        self.saving_item.category = new
+        self.saving_item.save()
+        self.purchase(category=new)
+        with self.assertRaisesMessage(ValidationError, "supports purchases"):
+            stale.delete()
+        self.assertEqual(self.yearly()["total_contributions"], 30)
+
+    def test_account_cascade_removes_its_own_finance_history(self):
+        other = UserFactory()
+        untouched = Purchase.objects.create(user=other, amount=10, activity_kind=K.EXPENSE)
+        recurring = RecurringPurchase.objects.create(
+            user=self.user, category=self.savings, item="Repair", amount=30, activity_kind=K.CONTRIBUTION,
+        )
+        receipt = Receipt.objects.create(user=self.user, date=self.month.date)
+        purchase = self.purchase(recurring_purchase=recurring, receipt=receipt)
+        Income.objects.create(user=self.user, category=self.savings, date=self.month.date, amount=50)
+        self.user.delete()
+        for instance in (purchase, recurring, receipt, self.savings, self.year, self.saving_item):
+            self.assertFalse(type(instance).objects.filter(pk=instance.pk).exists())
+        self.assertTrue(Purchase.objects.filter(pk=untouched.pk).exists())
+
+    def test_account_queryset_deletion_allows_cascade(self):
+        self.purchase()
+        type(self.user).objects.filter(pk=self.user.pk).delete()
+        self.assertFalse(Purchase.objects.filter(user_id=self.user.pk).exists())
+
     def test_batch_receipt_creation_rolls_back_every_line(self):
         rows = [Purchase(user=self.user, category=category, amount=10, date=dt.date(2026, 1, 1), activity_kind=K.CONTRIBUTION)
                 for category in (self.savings, self.spending)]
@@ -319,6 +377,83 @@ class FinanceWriteTests(ActivityFixture, TestCase):
         self.assertIn("HX-Redirect", response)
         self.assertEqual(Purchase.objects.filter(activity_kind=K.SAVINGS_PURCHASE).count(), 1)
 
+    def test_savings_entry_shows_field_errors_before_database_constraints(self):
+        url = reverse("purchase_create")
+        for kind in (K.CONTRIBUTION, K.SAVINGS_PURCHASE):
+            for amount in ("", "0", "-10"):
+                with self.subTest(kind=kind, amount=amount):
+                    data = self.formset(self.savings, kind)
+                    data["form-0-amount"] = amount
+                    response = self.client.post(url, data, HTTP_HX_REQUEST="true")
+                    self.assertContains(response, "Enter a savings amount greater than zero.")
+                    self.assertNotContains(response, "purchase_positive_savings")
+            data = self.formset(self.savings, kind)
+            data["form-0-category"] = ""
+            self.assertContains(self.client.post(url, data), "Choose a savings category.")
+        self.assertFalse(Purchase.objects.exists())
+
+    def test_invalid_savings_edits_show_errors_and_preserve_amount(self):
+        purchase = self.purchase()
+        url = reverse("purchase_edit_htmx", args=[purchase.pk])
+        data = {"category": self.savings.pk, "amount": "0", "date": purchase.date,
+                "activity_kind": K.CONTRIBUTION}
+        self.assertContains(self.client.post(url, data), "Enter a savings amount greater than zero.")
+        purchase.receipt = Receipt.objects.create(user=self.user, date=purchase.date)
+        purchase.save()
+        receipt_data = self.formset(self.savings, K.CONTRIBUTION)
+        receipt_data.update({"form-INITIAL_FORMS": "1", "form-0-id": purchase.pk,
+                             "form-0-amount": "-1", "date": purchase.date})
+        self.assertContains(self.client.post(url, receipt_data), "Enter a savings amount greater than zero.")
+        purchase.refresh_from_db()
+        self.assertEqual(purchase.amount, 30)
+
+    def test_stale_recurring_kind_rejects_the_submission(self):
+        recurring = RecurringPurchase.objects.create(
+            user=self.user, category=self.savings, amount=15, item="Saving", activity_kind=K.CONTRIBUTION,
+        )
+        url = reverse("recurring_purchase_add_to_month", args=[2026, 1])
+        response = self.client.get(url)
+        self.assertContains(response, "Contribution to savings")
+        self.assertContains(response, 'name="form-0-expected_kind" value="contribution"')
+        recurring.activity_kind = K.SAVINGS_PURCHASE
+        recurring.save()
+        data = {"form-TOTAL_FORMS": "1", "form-INITIAL_FORMS": "1", "form-0-selected": "on",
+                "form-0-recurring_purchase_id": recurring.pk, "form-0-date": "2026-01-20",
+                "form-0-amount": "15", "form-0-category": self.savings.pk}
+        for expected in (K.CONTRIBUTION, ""):
+            data["form-0-expected_kind"] = expected
+            self.assertContains(self.client.post(url, data), "The activity type changed")
+        recurring.is_active = False
+        recurring.save()
+        self.assertContains(self.client.post(url, data, HTTP_HX_REQUEST="true"), "Recurring purchases changed")
+        self.assertFalse(Purchase.objects.exists())
+        self.assertFalse(Receipt.objects.exists())
+
+    def test_protected_delete_returns_a_navigable_page(self):
+        self.purchase()
+        url = reverse("budget_item_delete", args=[2026, 1, self.savings.name])
+        response = self.client.post(url, {"delete-all": "true"})
+        self.assertContains(response, "supports purchases or income")
+        self.assertContains(response, reverse("monthly_detail", args=[2026, 1]))
+        self.assertTemplateUsed(response, "_layouts/app.html")
+
+    def test_checklist_errors_retarget_the_modal_even_on_lock_conflicts(self):
+        url = reverse("expense_source_toggle", args=[2026, 1, 1])
+        for error, status in ((ValidationError("paused"), 200), (OperationalError("locked"), 503)):
+            with patch("purchases.middleware.finance_write", side_effect=error):
+                response = self.client.post(url, HTTP_HX_REQUEST="true", HTTP_HX_TARGET="expense-source-checklist")
+            self.assertEqual(response.status_code, status)
+            self.assertEqual(response["HX-Retarget"], "#modal-content")
+            self.assertEqual(response["HX-Reswap"], "innerHTML")
+            self.assertTemplateUsed(response, "purchases/finance_error.html")
+
+    def test_json_busy_error_is_retryable_json(self):
+        with patch("purchases.middleware.finance_write", side_effect=OperationalError("database is busy")):
+            response = self.client.post(reverse("rollover_update"), {}, content_type="application/json")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response["Retry-After"], "1")
+        self.assertIn("retry", response.json()["errors"]["__all__"][0])
+
     def test_monthly_entry_and_income_edit_enforce_month(self):
         response = self.client.post(reverse("monthly_detail", args=[2026, 1]), self.formset(self.savings, K.CONTRIBUTION, "2026-02-01"))
         self.assertContains(response, "budget item")
@@ -333,7 +468,7 @@ class FinanceWriteTests(ActivityFixture, TestCase):
         recurring = RecurringPurchase.objects.create(user=self.user, category=self.savings, amount=15, item="Saving", activity_kind=K.SAVINGS_PURCHASE)
         url = reverse("recurring_purchase_add_to_month", args=[2026, 1])
         data = {"form-TOTAL_FORMS": "1", "form-INITIAL_FORMS": "1", "form-0-selected": "on",
-                "form-0-recurring_purchase_id": recurring.pk, "form-0-date": "2026-01-20", "form-0-amount": "15", "form-0-category": self.spending.pk}
+                "form-0-expected_kind": recurring.activity_kind, "form-0-recurring_purchase_id": recurring.pk, "form-0-date": "2026-01-20", "form-0-amount": "15", "form-0-category": self.spending.pk}
         self.assertContains(self.client.post(url, data), "Activity must match")
         self.assertFalse(Purchase.objects.exists())
         data["form-0-category"] = self.savings.pk
