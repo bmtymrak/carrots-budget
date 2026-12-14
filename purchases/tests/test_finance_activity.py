@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from budgets.models import YearlyBudget, BudgetItem, Rollover
 from budgets.services import BudgetService
+from purchases.finance import finance_write
 from purchases.models import ActivityKind as K, Category, Purchase, Income, Receipt, RecurringPurchase
 from purchases.services import save_purchases_with_receipts, save_purchase_with_receipt, save_receipt_with_purchases
 from purchases.tests.factories import UserFactory
@@ -201,6 +202,61 @@ class FinanceWriteTests(ActivityFixture, TestCase):
                     Purchase.objects.create(**values)
         self.assertFalse(Purchase.objects.exists())
 
+    def test_direct_saves_enforce_decimal_places_and_digit_limits(self):
+        for amount in ("0.001", "12.345", "10000000000.00"):
+            with self.subTest(amount=amount), self.assertRaises(ValidationError):
+                self.purchase(amount=amount)
+        self.assertFalse(Purchase.objects.exists())
+
+        for amount in ("0.01", "9999999999.99"):
+            purchase = self.purchase(amount=amount)
+            purchase.refresh_from_db()
+            self.assertEqual(purchase.amount, D(amount))
+
+    def test_float_amounts_preserve_cents_without_rounding_invalid_values(self):
+        income = Income.objects.create(user=self.user, amount=1.99)
+        income.amount = 1.999
+        with self.assertRaises(ValidationError):
+            income.save()
+        income.refresh_from_db()
+        self.assertEqual(income.amount, D("1.99"))
+
+    def test_partial_saves_validate_only_the_amount_being_persisted(self):
+        purchase = self.purchase(amount="12.34")
+        purchase.amount = D("0.001")
+        purchase.notes = "Keep this change"
+        purchase.save(update_fields=["notes"])
+        with self.assertRaises(ValidationError):
+            purchase.save(update_fields=["amount"])
+        purchase.refresh_from_db()
+        self.assertEqual((purchase.amount, purchase.notes), (D("12.34"), "Keep this change"))
+
+    def test_fractional_cents_are_rejected_across_finance_models(self):
+        for instance, name in (
+            (Income(user=self.user), "amount"),
+            (RecurringPurchase(user=self.user, category=self.savings, item="Transfer",
+                               activity_kind=K.CONTRIBUTION), "amount"),
+            (self.saving_item, "amount"),
+            (Rollover(user=self.user, category=self.savings, yearly_budget=self.year), "amount"),
+            (self.month, "expected_income"),
+        ):
+            with self.subTest(model=type(instance).__name__):
+                setattr(instance, name, "12.345")
+                with self.assertRaisesMessage(ValidationError, "decimal places"):
+                    instance.save()
+
+    def test_fractional_cents_reject_entire_receipt_before_any_writes(self):
+        lines = [
+            Purchase(user=self.user, category=self.savings, date=self.month.date,
+                     activity_kind=K.CONTRIBUTION, amount=D(amount))
+            for amount in ("10.00", "0.001")
+        ]
+        with finance_write(self.user):
+            with self.assertRaises(ValidationError):
+                save_purchases_with_receipts(self.user, lines)
+        self.assertFalse(Receipt.objects.exists())
+        self.assertFalse(Purchase.objects.exists())
+
     def test_monthly_matching_for_purchase_and_income_including_zero_budget(self):
         self.saving_item.amount = 0
         self.saving_item.save()
@@ -228,6 +284,27 @@ class FinanceWriteTests(ActivityFixture, TestCase):
         self.assertFalse(second.savings)
         self.assertEqual((second.amount, second.notes), (45, "Keep these notes"))
         self.assertEqual(self.year.budget_items.filter(category=self.savings, savings=True).count(), 0)
+
+    def test_failed_type_change_rolls_back_peers_when_caller_catches_validation_error(self):
+        february = self.year.monthly_budgets.get(date__month=2)
+        peer = self.budget(self.spending, "45", False, february)
+
+        with finance_write(self.user):
+            self.spending_item.savings = True
+            self.spending_item.amount = D("-50")
+            with self.assertRaisesMessage(ValidationError, "nonnegative budget amount"):
+                self.spending_item.save()
+
+            self.saving_item.notes = "Unrelated edit"
+            self.saving_item.save(update_fields=["notes"])
+
+        self.spending_item.refresh_from_db()
+        peer.refresh_from_db()
+        self.saving_item.refresh_from_db()
+        self.assertFalse(self.spending_item.savings)
+        self.assertEqual(self.spending_item.amount, 100)
+        self.assertFalse(peer.savings)
+        self.assertEqual(self.saving_item.notes, "Unrelated edit")
 
     def test_zero_income_locks_type_but_amount_and_notes_edit_is_allowed(self):
         Income.objects.create(user=self.user, category=self.savings, date=dt.date(2026, 1, 1), amount=0)
@@ -513,7 +590,6 @@ class FinanceRecoveryTests(ActivityFixture, TestCase):
 
     def test_write_coordination_does_not_change_the_user_record(self):
         from django.contrib.auth import get_user_model
-        from purchases.finance import finance_write
         User = get_user_model()
         before = User.objects.filter(pk=self.user.pk).values().get()
         with finance_write(self.user):

@@ -3,7 +3,7 @@
 QuerySet updates/bulk imports bypass model validation and are deliberately disabled
 for finance models. Supported writes use save()/delete() within finance_write.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import copy
 
@@ -62,8 +62,22 @@ def matching_item(user_id, category_id, date):
     return items[0]
 
 
+def _clean_finance_fields(instance):
+    """Apply the same precision limits before receipt writes and direct saves."""
+    for field in instance._meta.concrete_fields:
+        if isinstance(field, models.DecimalField):
+            value = getattr(instance, field.attname)
+            # Avoid treating a float's binary representation as extra cents.
+            if isinstance(value, float):
+                value = str(value)
+            setattr(instance, field.attname, field.clean(value, instance))
+        elif field.name == "date":
+            instance.date = field.to_python(instance.date)
+
+
 def validate_entry(entry):
     from .models import Purchase, RecurringPurchase, ActivityKind, Category, Subcategory
+    _clean_finance_fields(entry)
     if entry.category_id and not Category.objects.filter(pk=entry.category_id, user_id=entry.user_id).exists():
         raise ValidationError("Category must belong to the entry owner.")
     if isinstance(entry, Purchase):
@@ -126,8 +140,10 @@ def validate_model(instance, old):
     from .models import Purchase, Income, RecurringPurchase
     from budgets.models import BudgetItem, MonthlyBudget, YearlyBudget, Rollover
     if isinstance(instance, (Purchase, Income, RecurringPurchase)):
-        validate_entry(instance)
-    elif isinstance(instance, BudgetItem):
+        return validate_entry(instance)
+
+    _clean_finance_fields(instance)
+    if isinstance(instance, BudgetItem):
         validate_budget_item(instance)
     elif isinstance(instance, MonthlyBudget):
         if instance.yearly_budget.user_id != instance.user_id or instance.date.year != instance.yearly_budget.date.year:
@@ -204,12 +220,9 @@ class FinanceModel(models.Model):
                     for field in self._meta.concrete_fields:
                         if field.name in update_fields or field.attname in update_fields:
                             setattr(candidate, field.attname, getattr(self, field.attname))
-            for name in ("amount", "date"):
-                if hasattr(candidate, name):
-                    field = self._meta.get_field(name)
-                    setattr(candidate, name, field.to_python(getattr(candidate, name)))
 
             from budgets.models import BudgetItem
+            peers = None
             if isinstance(candidate, BudgetItem) and old and old.savings != candidate.savings:
                 if old.category_id != candidate.category_id or old.monthly_budget_id != candidate.monthly_budget_id:
                     raise ValidationError("Change category and type separately; reassignment must use the destination year's type.")
@@ -218,14 +231,17 @@ class FinanceModel(models.Model):
                     raise ValidationError("Category type is locked after any purchase or income exists in this year.")
                 peers = BudgetItem.objects.filter(user_id=candidate.user_id, category_id=candidate.category_id,
                                                  monthly_budget__date__year=year).exclude(pk=candidate.pk)
-                # Deliberate internal bulk exception, after serialization and
-                # the whole-year transaction-existence check. Amounts/notes stay put.
-                models.QuerySet.update(peers, savings=candidate.savings)
-            validate_model(candidate, old)
-            return super().save(
-                force_insert=force_insert, force_update=force_update,
-                using=using, update_fields=update_fields,
-            )
+
+            # Roll back the entire type change even if the caller catches a
+            # validation error inside an outer finance_write().
+            with transaction.atomic() if peers is not None else nullcontext():
+                if peers is not None:
+                    models.QuerySet.update(peers, savings=candidate.savings)
+                validate_model(candidate, old)
+                return super().save(
+                    force_insert=force_insert, force_update=force_update,
+                    using=using, update_fields=update_fields,
+                )
 
     def delete(self, *args, **kwargs):
         with finance_write(self.user_id):
