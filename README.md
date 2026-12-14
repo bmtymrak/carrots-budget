@@ -17,6 +17,13 @@ Designed to replace a spreadsheet-based budgeting system, Carrots Budgeting stre
 - Frontend with Django templates using HTMX and vanilla Javascript for interactivity
 - Authentication using django-allauth
 
+## Upgrading an existing SQLite database
+
+If you have historical purchases at migration 0010, start with the
+[SQLite backup review and migration guide](docs/finance-sqlite-rollout.md)
+before running `manage.py migrate`. The offline tool reviews a standalone backup
+and builds a separate verified database for deployment.
+
 ## Testing
 
 Run the full test suite with the dedicated test settings:
