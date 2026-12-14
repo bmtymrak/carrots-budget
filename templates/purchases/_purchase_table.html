@@ -19,7 +19,7 @@
             {% url "purchase_delete_htmx" pk=purchase.id as purchase_delete_url %}
             <tr>
                 <td>{{ purchase.date }}</td>
-                <td>{{ purchase.item }}{% if purchase.activity_kind %}<small class="activity-detail">{{ purchase.get_activity_kind_display }}</small>{% endif %}</td>
+                <td>{{ purchase.item }}</td>
                 <td class="{{ purchase.amount|negative_class }}">${{ purchase.amount|floatformat:"-2" }}</td>
                 <td>{{ purchase.source }}</td>
                 <td>{{ purchase.location }}</td>
