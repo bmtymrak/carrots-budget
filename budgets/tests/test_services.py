@@ -199,7 +199,7 @@ class BudgetServiceMonthlyContextTests(TestCase):
         self.assertEqual(context["total_spent_saved"], Decimal("225.00"))
         self.assertEqual(context["total_remaining"], Decimal("550.00"))
         self.assertEqual(context["total_income"]["amount"], Decimal("1000.00"))
-        self.assertEqual(context["free_income"], Decimal("775.00"))
+        self.assertNotIn("free_income", context)
         self.assertEqual(
             context["uncategorized_purchases"],
             {
@@ -234,7 +234,7 @@ class BudgetServiceYearlyContextTests(TestCase):
             user=cls.user,
             date=datetime.date(cls.year, 1, 1),
         )
-        monthly_budgets = {
+        cls.monthly_budgets = {
             month: MonthlyBudget.objects.get(
                 user=cls.user,
                 yearly_budget=cls.yearly_budget,
@@ -249,7 +249,7 @@ class BudgetServiceYearlyContextTests(TestCase):
                 user=cls.user,
                 category=cls.category,
                 amount=Decimal("100.00"),
-                monthly_budget=monthly_budgets[month],
+                monthly_budget=cls.monthly_budgets[month],
                 yearly_budget=cls.yearly_budget,
                 savings=False,
             )
@@ -349,3 +349,131 @@ class BudgetServiceYearlyContextTests(TestCase):
         self.assertEqual(context["total_income"]["amount"], Decimal("12.00"))
         self.assertEqual(context["total_income_ytd"]["amount"], Decimal("7.00"))
         self.assertEqual(context["ytd_month_name"], "February")
+
+    def test_uncategorized_purchases_update_full_year_and_ytd_totals_once(self):
+        Purchase.objects.create(
+            user=self.user,
+            category=None,
+            date=datetime.date(self.year, 1, 20),
+            amount=Decimal("8.00"),
+            item="YTD uncategorized purchase",
+        )
+        Purchase.objects.create(
+            user=self.user,
+            category=None,
+            date=datetime.date(self.year, 3, 20),
+            amount=Decimal("11.00"),
+            item="After YTD uncategorized purchase",
+        )
+
+        context = BudgetService().get_yearly_budget_context(
+            user=self.user,
+            year=self.year,
+            ytd_month=self.ytd_month,
+        )
+
+        self.assertCountEqual(
+            context["purchases_uncategorized"].values_list("item", flat=True),
+            ["YTD uncategorized purchase", "After YTD uncategorized purchase"],
+        )
+        self.assertEqual(context["total_spending_spent"], Decimal("1048.00"))
+        self.assertEqual(context["total_spending_spent_ytd"], Decimal("38.00"))
+        self.assertEqual(context["total_spending_remaining"], Decimal("-706.00"))
+        self.assertEqual(
+            context["total_spending_remaining_current_year"], Decimal("-736.00")
+        )
+        self.assertEqual(context["total_spending_remaining_ytd"], Decimal("169.00"))
+        self.assertEqual(context["total_spent_saved"], Decimal("1048.00"))
+        self.assertEqual(context["total_spent_saved_ytd"], Decimal("38.00"))
+        self.assertEqual(context["total_remaining"], Decimal("-706.00"))
+        self.assertEqual(context["total_remaining_current_year"], Decimal("-736.00"))
+        self.assertEqual(context["total_remaining_ytd"], Decimal("169.00"))
+        self.assertEqual(context["spending_usage"], 349)
+        self.assertEqual(context["spending_usage_ytd"], 19)
+        self.assertEqual(context["total_usage"], 349)
+        self.assertEqual(context["total_usage_ytd"], 19)
+        self.assertEqual(
+            context["budgeted_income_spent_diff"], Decimal("-1048.00")
+        )
+        self.assertEqual(
+            context["budgeted_income_spent_diff_ytd"], Decimal("-38.00")
+        )
+        self.assertEqual(context["total_income_spent_diff"], Decimal("-1036.00"))
+
+    def test_all_null_uncategorized_amounts_are_listed_and_count_as_zero(self):
+        purchase = Purchase.objects.create(
+            user=self.user,
+            category=None,
+            date=datetime.date(self.year, 1, 20),
+            amount=None,
+            item="Unpriced uncategorized purchase",
+        )
+
+        context = BudgetService().get_yearly_budget_context(
+            user=self.user,
+            year=self.year,
+            ytd_month=self.ytd_month,
+        )
+
+        self.assertEqual(list(context["purchases_uncategorized"]), [purchase])
+        self.assertEqual(context["total_spending_spent"], Decimal("1029.00"))
+        self.assertEqual(context["total_spending_spent_ytd"], Decimal("30.00"))
+
+    def test_savings_income_does_not_reduce_commitment_across_ytd_boundary(self):
+        savings_category = Category.objects.create(
+            user=self.user,
+            name="Annual savings",
+        )
+        for month in (1, 2, 3):
+            BudgetItem.objects.create(
+                user=self.user,
+                category=savings_category,
+                amount=Decimal("100.00"),
+                monthly_budget=self.monthly_budgets[month],
+                yearly_budget=self.yearly_budget,
+                savings=True,
+            )
+
+        for date, amount in (
+            (datetime.date(self.year, 1, 15), Decimal("30.00")),
+            (datetime.date(self.year, 2, 29), Decimal("20.00")),
+            (datetime.date(self.year, 3, 1), Decimal("40.00")),
+        ):
+            Purchase.objects.create(
+                user=self.user,
+                category=savings_category,
+                date=date,
+                amount=amount,
+                item="Savings contribution",
+            )
+
+        for date, amount in (
+            (datetime.date(self.year, 1, 16), Decimal("50.00")),
+            (datetime.date(self.year, 2, 29), Decimal("60.00")),
+            (datetime.date(self.year, 3, 1), Decimal("70.00")),
+        ):
+            Income.objects.create(
+                user=self.user,
+                category=savings_category,
+                date=date,
+                amount=amount,
+                source="Extra savings income",
+            )
+
+        context = BudgetService().get_yearly_budget_context(
+            user=self.user,
+            year=self.year,
+            ytd_month=self.ytd_month,
+        )
+
+        savings_item = context["savings_items_combined"][0]
+        self.assertEqual(savings_item["amount_total"], Decimal("300.00"))
+        self.assertEqual(savings_item["saved"], Decimal("270.00"))
+        self.assertEqual(savings_item["diff"], Decimal("210.00"))
+        self.assertEqual(savings_item["amount_total_ytd"], Decimal("200.00"))
+        self.assertEqual(savings_item["saved_ytd"], Decimal("160.00"))
+        self.assertEqual(savings_item["diff_ytd"], Decimal("150.00"))
+        self.assertEqual(context["total_saved"], Decimal("270.00"))
+        self.assertEqual(context["total_savings_remaining"], Decimal("210.00"))
+        self.assertEqual(context["total_saved_ytd"], Decimal("160.00"))
+        self.assertEqual(context["total_savings_remaining_ytd"], Decimal("150.00"))

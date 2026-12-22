@@ -197,7 +197,6 @@ class BudgetService:
         ).order_by("date", "source").select_related("category")
         
         total_income_val = incomes_query.filter(category=None).aggregate(amount=Sum("amount"))["amount"] or 0
-        free_income = total_income_val - total_spent_saved
         total_income = {"amount": total_income_val}
 
         purchases_list = Purchase.objects.filter(
@@ -227,7 +226,6 @@ class BudgetService:
             "total_savings_budgeted": { "amount": total_savings_budgeted },
             "total_savings_remaining": { "amount": total_savings_remaining },
             "total_income": total_income,
-            "free_income": free_income,
             "uncategorized_purchases": uncategorized_purchases,
             "months": [
                 (calendar.month_name[m], m) for m in range(1, 13)
@@ -288,6 +286,20 @@ class BudgetService:
         savings_items_context = self._process_savings_items(
             user, year, ytd_month, purchases_data, incomes_data, rollovers_by_category
         )
+
+        uncategorized_data = purchases_data.get(None, {})
+        uncategorized_spent = uncategorized_data.get("total") or 0
+        uncategorized_spent_ytd = uncategorized_data.get("total_ytd") or 0
+
+        budget_items_context["total_spending_spent"] += uncategorized_spent
+        budget_items_context["total_spending_remaining"] -= uncategorized_spent
+        budget_items_context[
+            "total_spending_remaining_current_year"
+        ] -= uncategorized_spent
+        budget_items_context["total_spending_spent_ytd"] += uncategorized_spent_ytd
+        budget_items_context[
+            "total_spending_remaining_ytd"
+        ] -= uncategorized_spent_ytd
         
         # Calculate Global Totals
         total_budgeted = budget_items_context['total_spending_budgeted'] + savings_items_context['total_savings_budgeted']
@@ -303,8 +315,6 @@ class BudgetService:
 
         income_context = self._process_income_totals(incomes, ytd_end, total_spent_saved, total_spent_saved_ytd, total_budgeted, total_budgeted_ytd)
         
-        free_income = budget_items_context['free_income_spending'] + savings_items_context['free_income_savings']
-
         next_rollovers_by_category = dict(
             Rollover.objects.filter(
                 user=user,
@@ -333,8 +343,7 @@ class BudgetService:
             "total_budgeted_ytd": total_budgeted_ytd,
             "total_spent_saved_ytd": total_spent_saved_ytd,
             "total_remaining_ytd": total_remaining_ytd,
-            
-            "free_income": free_income,
+
             "total_usage_ytd": self._usage_percent(
                 total_spent_saved_ytd, total_budgeted_ytd
             ),
@@ -365,10 +374,6 @@ class BudgetService:
         context.update(budget_items_context)
         context.update(savings_items_context)
         context.update(income_context)
-        
-        # Remove internal keys that aren't needed in template
-        context.pop('free_income_spending', None)
-        context.pop('free_income_savings', None)
 
         return context
 
@@ -398,7 +403,6 @@ class BudgetService:
         total_spending_remaining = 0
         total_spending_budgeted = 0
         total_spending_remaining_current_year = 0
-        free_income_spending = 0
         
         total_spending_spent_ytd = 0
         total_spending_remaining_ytd = 0
@@ -442,8 +446,6 @@ class BudgetService:
             total_spending_remaining += item['diff']
             total_spending_budgeted += item['amount_total']
             total_spending_remaining_current_year += item['remaining_current_year']
-            if rollover == 0:
-                free_income_spending += item['remaining_current_year']
                 
             total_spending_spent_ytd += spent_ytd
             total_spending_remaining_ytd += ytd_item['diff_ytd']
@@ -488,7 +490,6 @@ class BudgetService:
             "total_spending_spent_ytd": total_spending_spent_ytd,
             "total_spending_remaining_ytd": total_spending_remaining_ytd,
             "total_spending_budgeted_ytd": total_spending_budgeted_ytd,
-            "free_income_spending": free_income_spending,
         }
 
     def _process_savings_items(self, user, year, ytd_month, purchases_data, incomes_data, rollovers_by_category):
@@ -516,7 +517,6 @@ class BudgetService:
         total_saved = 0
         total_savings_remaining = 0
         total_savings_budgeted = 0
-        free_income_savings = 0
         
         total_saved_ytd = 0
         total_savings_remaining_ytd = 0
@@ -561,8 +561,6 @@ class BudgetService:
             total_saved += saved
             total_savings_remaining += item['diff']
             total_savings_budgeted += item['amount_total']
-            if rollover == 0:
-                free_income_savings += item['diff']
                 
             total_saved_ytd += saved_ytd
             total_savings_remaining_ytd += ytd_item['diff_ytd']
@@ -606,7 +604,6 @@ class BudgetService:
             "total_saved_ytd": total_saved_ytd,
             "total_savings_budgeted_ytd": total_savings_budgeted_ytd,
             "total_savings_remaining_ytd": total_savings_remaining_ytd,
-            "free_income_savings": free_income_savings,
         }
 
     def _process_income_totals(self, incomes, ytd_end, total_spent_saved, total_spent_saved_ytd, total_budgeted, total_budgeted_ytd):

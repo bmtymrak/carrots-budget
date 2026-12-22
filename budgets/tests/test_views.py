@@ -724,6 +724,17 @@ class MonthlyBudgetViewTests(TestCase):
         self.assertContains(response, '<h1 class="page-title budget-detail-title">')
         self.assertContains(response, '<div class="card-table-heading"><span class="visually-hidden">Category</span></div>', html=True)
 
+    def test_monthly_budget_detail_omits_deferred_free_metric(self):
+        response = self.client.get(
+            reverse(
+                "monthly_detail",
+                kwargs={"year": self.year, "month": self.month},
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "<span>Free</span>", html=True)
+
     def test_monthly_budget_detail_with_purchases(self):
         category = CategoryFactory(user=self.user)
         budget_item = BudgetItemFactory(
