@@ -1,3 +1,4 @@
+from purchases.tests.factories import create_purchase
 import datetime
 from decimal import Decimal
 from unittest.mock import patch
@@ -36,6 +37,7 @@ class PurchaseReceiptServiceTests(TestCase):
 
     def _new_purchase(self, user, item="Purchase", source="Store", location="City"):
         return Purchase(
+            activity_kind="expense",
             user=user,
             item=item,
             date=self.old_date,
@@ -51,7 +53,8 @@ class PurchaseReceiptServiceTests(TestCase):
             source="Old Store",
             location="Old City",
         )
-        first = Purchase.objects.create(
+        first = create_purchase(
+            activity_kind="expense",
             user=self.user,
             receipt=receipt,
             item="First",
@@ -60,7 +63,8 @@ class PurchaseReceiptServiceTests(TestCase):
             source="Old Store",
             location="Old City",
         )
-        second = Purchase.objects.create(
+        second = create_purchase(
+            activity_kind="expense",
             user=self.user,
             receipt=receipt,
             item="Second",
@@ -181,7 +185,8 @@ class PurchaseReceiptServiceTests(TestCase):
             source="Other Store",
             location="Other City",
         )
-        foreign_line = Purchase.objects.create(
+        foreign_line = create_purchase(
+            activity_kind="expense",
             user=self.user,
             receipt=foreign_receipt,
             item="Foreign line",

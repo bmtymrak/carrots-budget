@@ -153,3 +153,19 @@
     document.addEventListener("htmx:afterSwap", (event) => initialize(event.detail.target))
     desktopRecurringDetails.addEventListener("change", () => synchronizeRecurringEditors(document))
 })()
+
+
+// A rolled-back finance lock conflict is safe to present, never auto-resubmit.
+document.addEventListener("htmx:beforeSwap", (event) => {
+    const {xhr, requestConfig} = event.detail
+    if (xhr.getResponseHeader("HX-Retarget") === "#modal-content") {
+        const checkbox = requestConfig?.elt?.querySelector('.expense-source-toggle input[type="checkbox"]')
+        if (checkbox) {
+            checkbox.checked = checkbox.defaultChecked
+        }
+    }
+    if (event.detail.xhr.status === 503 && event.detail.xhr.getResponseHeader("X-Finance-Retry") === "1") {
+        event.detail.shouldSwap = true
+        event.detail.isError = false
+    }
+})

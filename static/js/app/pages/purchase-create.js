@@ -124,6 +124,7 @@
         document.querySelectorAll('[data-behavior="purchase-create"]').forEach(initializePurchaseForm)
     }
 
+    document.addEventListener("htmx:afterSwap", initialize)
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", initialize, {once: true})
     } else {

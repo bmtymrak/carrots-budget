@@ -1,0 +1,204 @@
+{% extends "finance_base.html" %}
+{% block title %}Migration review{% endblock %}
+{% block heading %}<h1>Review your migration</h1>{% endblock %}
+{% block body %}
+<p>This review covers all owners. Confirm the backup is current. Approving a group accepts every row in it, including rows hidden by a filter. Exporting decisions leaves your database unchanged.</p>
+<noscript>Enable JavaScript locally to inspect entries and export decisions.</noscript>
+{% if reuse %}
+<section><h2>Changes since your last review</h2>
+<p>Compared with backup <code>{{ reuse.source|slice:":12" }}</code>. Reused choices are already approved. You can show them below to inspect or change them.</p>
+<div class="bar"><b>{{ reuse.new|length }} new activities</b><b>{{ reuse.changed|length }} changed</b><b>{{ reuse.carried|length }} reused</b><b>{{ reuse.pending_repairs }} repairs to review</b></div>
+<p>Changes to a record, its category, or its budget can reopen it for review. Download fresh decisions for this backup even if everything carried forward.</p>
+{% if reuse.removed.activities or reuse.removed.repairs or reuse.removed.income %}
+<details><summary>No longer in this review · {{ reuse.removed.activities|length }} activities · {{ reuse.removed.repairs|length }} repairs · {{ reuse.removed.income|length }} savings income entries</summary>
+<p>These previous approvals no longer apply. The tool only uses records in the current backup.</p>
+{% if reuse.removed.activities %}<p>Removed activities · {{ reuse.removed.activities|join:", " }}</p>{% endif %}
+{% if reuse.removed.repairs %}<p>Retired repairs · {{ reuse.removed.repairs|join:", " }}</p>{% endif %}
+{% if reuse.removed.income %}<p>Income IDs no longer listed under savings · {{ reuse.removed.income|join:", " }}</p>{% endif %}
+</details>
+{% endif %}
+<label><input type="checkbox" id="changes" checked>Show only new or changed activities and repairs</label>
+</section>
+{% endif %}
+{% if plan.blockers %}
+<section class="warning" role="alert"><b>{{ plan.blockers|length }} unresolved issues prevent export</b>
+<p>Resolve these records on a separate copy, then audit that copy again.</p>
+<ul>{% for issue in plan.blockers %}<li>{{ issue }}</li>{% endfor %}</ul></section>
+{% endif %}
+<h2>Repairs</h2>
+<p>Approve only corrections you can verify. If a suggestion is wrong, stop and correct a separate backup before reviewing again.</p>
+{% for repair in plan.repairs %}
+<section class="warning"><label><input type="checkbox" value="{{ repair.key }}" data-approve data-repair>{{ repair.title }}</label>
+<div>{{ repair.message }}</div></section>
+{% empty %}<p>No repairs proposed.</p>{% endfor %}
+{% if reuse and plan.repairs %}<p id="no-repairs" hidden>All repairs carried forward.</p>{% endif %}
+<h2>Activity groups</h2>
+<p>Flags highlight entries worth a closer look. You can approve a flagged entry as shown if it looks right. Review {% if reuse %}all new and changed{% else %}all{% endif %} entries before approving a group.</p>
+<p>Choose “Contribution” for money added to a savings fund or “Purchase from savings” for money spent from it. Even when an amount matches the plan, check which way the money moved.</p>
+<div class="bar panel"><input type="search" aria-label="Search activity" placeholder="Search item, date, category or ID" id="search" size="32">
+<label><input type="checkbox" id="flagged">Flagged entries only</label><span id="found"></span></div>
+<div id="groups"></div>
+<h2>The migration keeps income as recorded</h2>
+<details><summary>{{ plan.income|length }} entries assigned to savings</summary>
+<p>These amounts increase the savings balance without advancing contribution progress. Review possible reimbursements before recording any linked refunds later.</p>
+<div class="wrap"><table><thead><tr>{% if reuse %}<th>Since review</th>{% endif %}<th>Owner / ID</th><th>Date</th><th>Category</th><th>Source</th><th>Amount</th></tr></thead>
+<tbody>{% for row in plan.income %}<tr>{% if reuse %}<td data-income="{{ row.id }}"></td>{% endif %}<td>{{ row.owner }} / {{ row.id }}</td><td>{{ row.date|date:"Y-m-d" }}</td><td>{{ row.category }}</td><td>{{ row.source }}</td><td>{{ row.amount|default_if_none:"Blank" }}</td></tr>{% endfor %}</tbody></table></div></details>
+<p>Selections last until this page closes or reloads. Download the decisions file after all groups and repairs are approved. Use it with this exact snapshot.</p>
+<div class="bar panel sticky"><b id="status" aria-live="polite">Waiting for review</b><button id="export" disabled>Download decisions</button></div>
+{{ plan|json_script:"plan" }}
+{{ reuse|json_script:"reuse" }}
+<script>
+const plan = JSON.parse(document.getElementById('plan').textContent)
+const reuse = JSON.parse(document.getElementById('reuse').textContent)
+const changes = document.getElementById('changes')
+const carried = reuse?.carried || {}
+const added = new Set(reuse?.new)
+const repairs = document.querySelectorAll('[data-repair]')
+if (reuse) {
+    for (const box of repairs) {
+        const status = reuse.repairs[box.value]
+        box.checked = status === 'Reused'
+        box.closest('label').append(' · ' + status)
+        box.closest('section').classList.toggle('warning', !box.checked)
+    }
+    for (const cell of document.querySelectorAll('[data-income]')) {
+        const status = reuse.income[cell.dataset.income]
+        cell.textContent = status === 'Reused' ? 'Unchanged' : status
+    }
+}
+const labels = {expense:'Ordinary expense', contribution:'Contribution', savings_purchase:'Purchase from savings'}
+const overrides = {}
+const search = document.getElementById('search')
+const flagged = document.getElementById('flagged')
+const save = document.getElementById('export')
+function el(tag, text) {
+    const node = document.createElement(tag)
+    if (text != null) node.textContent = text
+    return node
+}
+function approved() {
+    return Array.from(document.querySelectorAll('[data-approve]:checked'), box => box.value)
+}
+function update() {
+    const total = plan.groups.length + plan.repairs.length
+    const count = approved().length
+    document.getElementById('status').textContent = count + ' of ' + total + ' approved · ' + Object.keys(overrides).length + ' overrides'
+    save.disabled = count !== total || plan.blockers.length > 0
+}
+function activityStatus(row) {
+    if (!carried[row.key]) return added.has(row.key) ? 'New' : 'Changed'
+    return (overrides[row.key] || row.suggested) === carried[row.key] ? 'Reused' : 'Edited'
+}
+function rowElement(row, approval, columns) {
+    const tr = el('tr')
+    if (reuse) tr.append(el('td', activityStatus(row)))
+    for (const key of Object.keys(columns)) tr.append(el('td', row[key] ?? (key === 'amount' ? 'Blank' : '—')))
+    const cell = el('td')
+    if (row.choices.length === 1) cell.textContent = labels[row.suggested]
+    else {
+        const select = el('select')
+        select.setAttribute('aria-label', row.model + ' #' + row.id)
+        for (const kind of row.choices) select.add(new Option(labels[kind],kind))
+        select.value = overrides[row.key] || row.suggested
+        select.onchange = () => {
+            if (select.value === row.suggested) delete overrides[row.key]
+            else overrides[row.key] = select.value
+            if (reuse) tr.firstChild.textContent = activityStatus(row)
+            approval.checked = false
+            approval.closest('details').classList.remove('approved')
+            update()
+        }
+        cell.append(select)
+    }
+    const note = el('td', row.note)
+    note.className = 'note'
+    tr.append(cell, note)
+    return tr
+}
+const groups = plan.groups.map(group => {
+    const recurring = group.rows[0].model === 'RecurringPurchase'
+    const columns = recurring
+        ? {id:'ID', category:'Category', item:'Item', amount:'Default amount'}
+        : {id:'ID', date:'Date', category:'Category', item:'Item', amount:'Amount', plan:'Plan'}
+    const details = el('details')
+    const summary = el('summary')
+    const approval = el('input')
+    approval.type = 'checkbox'
+    approval.value = group.key
+    approval.dataset.approve = ''
+    const pending = group.rows.filter(row => !carried[row.key]).length
+    for (const row of group.rows) {
+        const kind = carried[row.key]
+        if (kind && kind !== row.suggested) overrides[row.key] = kind
+    }
+    approval.checked = pending === 0
+    details.classList.toggle('approved', approval.checked)
+    const label = el('label')
+    const reused = group.rows.length - pending
+    label.append(approval, 'Approve all ' + group.rows.length + ' entries in this group' +
+        (reused ? ' (' + pending + ' new or changed, ' + reused + ' carried forward)' : ''))
+    const wrap = el('div')
+    wrap.className = 'wrap'
+    details.append(summary)
+    if (recurring) details.append(el('p', 'These templates set defaults for future entries. The latest budget suggests the activity. A $0 ordinary expense can stand in for a variable bill until you enter the actual amount. Past purchases are reviewed separately.'))
+    details.append(label, wrap)
+    document.getElementById('groups').append(details)
+    function render() {
+        const query = search.value.trim().toLowerCase()
+        let rows = group.rows
+        if (changes?.checked) {
+            const changed = rows.filter(row => activityStatus(row) !== 'Reused')
+            // A manually unchecked group must remain reachable for reapproval.
+            if (changed.length || approval.checked) rows = changed
+        }
+        const visible = rows.filter(r => (!flagged.checked || r.note) &&
+            [r.item,r.id,r.date,r.category,r.note].join(' ').toLowerCase().includes(query))
+        details.hidden = !visible.length
+        summary.textContent = group.title + ' · Showing ' + visible.length + ' of ' + group.rows.length + ' · ' + group.flagged + ' flagged in group'
+        wrap.replaceChildren()
+        if (details.open && visible.length) {
+            const table = el('table')
+            const header = table.createTHead().insertRow()
+            if (reuse) header.append(el('th', 'Since review'))
+            for (const h of [...Object.values(columns),'Activity','What to review']) header.append(el('th', h))
+            const body = table.createTBody()
+            for (const row of visible) body.append(rowElement(row,approval,columns))
+            wrap.append(table)
+        }
+        return visible.length
+    }
+    details.ontoggle = render
+    approval.onchange = () => details.classList.toggle('approved', approval.checked)
+    return render
+})
+function filter() {
+    if (changes) {
+        for (const box of repairs) {
+            box.closest('section').hidden = changes.checked && box.checked && reuse.repairs[box.value] === 'Reused'
+        }
+        const empty = document.getElementById('no-repairs')
+        if (empty) empty.hidden = !Array.from(repairs).every(box => box.closest('section').hidden)
+    }
+    const count = groups.reduce((sum, render) => sum + render(), 0)
+    document.getElementById('found').textContent = count + ' entries shown'
+}
+search.oninput = filter
+flagged.onchange = filter
+if (changes) changes.onchange = filter
+document.addEventListener('change', update)
+save.onclick = () => {
+    update()
+    if (save.disabled) return
+    const {version,source_sha256,plan_sha256} = plan
+    const decisions = {version,source_sha256,plan_sha256,approved:approved(),overrides}
+    const url = URL.createObjectURL(new Blob([JSON.stringify(decisions,null,2)],{type:'application/json'}))
+    const link = el('a')
+    link.href = url
+    link.download = 'decisions-' + source_sha256.slice(0,12) + '.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+}
+filter()
+update()
+</script>
+{% endblock %}

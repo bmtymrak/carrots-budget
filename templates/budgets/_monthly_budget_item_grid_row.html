@@ -5,12 +5,12 @@
 <div class="data-grid data-grid--budget-monthly">
     <div><a href="{{ detail_url }}"><strong>{{ budget_item.category }}</strong></a></div>
     <div class="{{ budget_item.amount|negative_class }}">${{ budget_item.amount|floatformat:"-2" }}</div>
-    <div class="{{ activity_amount|negative_class }}">${{ activity_amount|floatformat:"-2" }}</div>
-    <div class="{{ budget_item.diff|negative_class }}">${{ budget_item.diff|floatformat:"-2" }}</div>
+    <div class="{{ activity_amount|negative_class }}">{% if budget_item.savings %}${{ budget_item.contributions|floatformat:"-2" }}<small class="activity-detail">Spent from savings: ${{ budget_item.savings_spent|floatformat:"-2" }}</small>{% else %}${{ activity_amount|floatformat:"-2" }}{% endif %}</div>
+    <div class="{{ budget_item.diff|negative_class }}">{% if budget_item.savings %}{{ budget_item.diff|contribution_status }}{% else %}${{ budget_item.diff|floatformat:"-2" }}{% endif %}</div>
     <div>
-        <div class="usage-meter {% if budget_item.usage_percent > 100 %}usage-meter--over{% elif budget_item.usage_percent >= 90 %}usage-meter--warning{% endif %}" style="--usage-percent: {{ budget_item.usage_percent }}%" aria-label="{{ budget_item.usage_percent }}% used">
+        <div class="usage-meter {% if budget_item.usage_percent > 100 %}usage-meter--over{% elif budget_item.usage_percent >= 90 %}usage-meter--warning{% endif %}" style="--usage-percent: {{ budget_item.usage_percent|default_if_none:0 }}%" aria-label="{% if budget_item.savings %}Contribution progress {{ budget_item.usage_percent|contribution_progress }}{% else %}{{ budget_item.usage_percent }}% used{% endif %}">
             <span class="usage-meter-track" aria-hidden="true"><span class="usage-meter-fill"></span></span>
-            <span class="usage-meter-value">{{ budget_item.usage_percent }}%</span>
+            <span class="usage-meter-value">{% if budget_item.savings %}{{ budget_item.usage_percent|contribution_progress }}{% else %}{{ budget_item.usage_percent }}%{% endif %}</span>
         </div>
     </div>
     <div>

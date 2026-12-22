@@ -1,3 +1,4 @@
+from purchases.tests.factories import create_purchase, save_fixture_rows
 import datetime
 from decimal import Decimal
 
@@ -26,13 +27,13 @@ class QueryGrowthTests(TestCase):
             user=user, date=datetime.date(self.year, 1, 1)
         )
         january = yearly_budget.monthly_budgets.get(date=datetime.date(self.year, 1, 1))
-        categories = Category.objects.bulk_create(
+        categories = save_fixture_rows(
             [
                 Category(user=user, name=f"{label} category {index}")
                 for index in range(category_count)
             ]
         )
-        BudgetItem.objects.bulk_create(
+        save_fixture_rows(
             [
                 BudgetItem(
                     user=user,
@@ -45,9 +46,10 @@ class QueryGrowthTests(TestCase):
                 for category in categories
             ]
         )
-        Purchase.objects.bulk_create(
+        save_fixture_rows(
             [
                 Purchase(
+                    activity_kind="expense",
                     user=user,
                     category=category,
                     item=f"Purchase {index}",
@@ -57,7 +59,7 @@ class QueryGrowthTests(TestCase):
                 for index, category in enumerate(categories)
             ]
         )
-        Income.objects.bulk_create(
+        save_fixture_rows(
             [
                 Income(
                     user=user,
@@ -107,12 +109,14 @@ class QueryGrowthTests(TestCase):
         large_user = User.objects.create_user(
             username="large-list", email="large-list@example.com"
         )
-        Purchase.objects.create(
+        create_purchase(
+            activity_kind="expense",
             user=small_user, item="Only row", date=datetime.date(self.year, 1, 1)
         )
-        Purchase.objects.bulk_create(
+        save_fixture_rows(
             [
                 Purchase(
+                    activity_kind="expense",
                     user=large_user,
                     item=f"Row {index}",
                     date=datetime.date(self.year, 1, 1),

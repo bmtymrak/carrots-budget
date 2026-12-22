@@ -28,7 +28,7 @@ class MonthlyBudgetFactory(DjangoModelFactory):
         django_get_or_create = ('date', 'user')
 
     monthly = True
-    date = factory.LazyFunction(datetime.date.today)
+    date = factory.LazyFunction(lambda: datetime.date(datetime.date.today().year, datetime.date.today().month, 1))
     expected_income = fuzzy.FuzzyDecimal(3000, 10000, precision=2)
     user = factory.SubFactory(UserFactory)
     yearly_budget = factory.SubFactory(

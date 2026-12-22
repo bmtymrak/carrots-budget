@@ -1,3 +1,4 @@
+from purchases.tests.factories import create_purchase
 import datetime
 
 from django.contrib.auth import get_user_model
@@ -28,7 +29,8 @@ class TransactionEndpointSecurityTests(TestCase):
             amount="100.00",
             date=datetime.date(2024, 1, 1),
         )
-        cls.other_purchase = Purchase.objects.create(
+        cls.other_purchase = create_purchase(
+            activity_kind="expense",
             user=cls.other_user,
             item="Private purchase",
             amount="20.00",
@@ -36,14 +38,13 @@ class TransactionEndpointSecurityTests(TestCase):
             category=cls.other_category,
         )
         cls.other_recurring = RecurringPurchase.objects.create(
+            activity_kind="expense",
             user=cls.other_user,
             item="Private recurring purchase",
             amount="25.00",
             category=cls.other_category,
         )
-        YearlyBudget.objects.create(
-            user=cls.other_user, date=datetime.date(2024, 1, 1)
-        )
+
 
     def setUp(self):
         self.client.force_login(self.user)
@@ -85,16 +86,16 @@ class TransactionEndpointSecurityTests(TestCase):
         year = YearlyBudget.objects.create(user=self.user, date=datetime.date(2025, 1, 1))
         BudgetItem.objects.create(user=self.user, category=category, yearly_budget=year,
                                   monthly_budget=year.monthly_budgets.get(date__month=1), amount='10', savings=False)
-        purchase = Purchase.objects.create(user=self.user, item='Standalone', amount='10', date=year.date, category=category)
+        purchase = create_purchase(activity_kind="expense", user=self.user, item='Standalone', amount='10', date=year.date, category=category)
         receipt = Receipt.objects.create(user=self.user, date=year.date)
-        receipt_purchase = Purchase.objects.create(user=self.user, receipt=receipt, item='Receipt item', amount='10', date=year.date, category=category)
+        receipt_purchase = create_purchase(activity_kind="expense", user=self.user, receipt=receipt, item='Receipt item', amount='10', date=year.date, category=category)
         income = Income.objects.create(user=self.user, amount='10', date=year.date)
-        recurring = RecurringPurchase.objects.create(user=self.user, item='Rent', amount='10', category=category)
+        recurring = RecurringPurchase.objects.create(activity_kind="expense", user=self.user, item='Rent', amount='10', category=category)
         purchase_data = {'item': 'Updated', 'amount': '15', 'date': '2025-01-01', 'category': category.pk}
         formset_data = {'form-TOTAL_FORMS': '1', 'form-INITIAL_FORMS': '0',
                         **{f'form-0-{key}': value for key, value in purchase_data.items()}}
         income_data = {'amount': '15', 'date': '2025-01-01'}
-        recurring_data = {'item': 'Rent', 'amount': '15', 'category': category.pk, 'is_active': 'on'}
+        recurring_data = {'activity_kind': 'expense', 'item': 'Rent', 'amount': '15', 'category': category.pk, 'is_active': 'on'}
         listing = reverse('yearly_list')
         purchases = reverse('purchase_list')
         cases = [
@@ -110,7 +111,8 @@ class TransactionEndpointSecurityTests(TestCase):
             ('recurring_purchase_edit', [recurring.pk], 'post', recurring_data, listing),
             ('recurring_purchase_delete', [recurring.pk], 'delete', {}, listing),
             ('recurring_purchase_add_to_month', [2025, 1], 'post', {
-                **formset_data, 'form-0-recurring_purchase_id': recurring.pk, 'form-0-selected': 'on',
+                **formset_data, 'form-0-expected_kind': recurring.activity_kind,
+                'form-0-recurring_purchase_id': recurring.pk, 'form-0-selected': 'on',
             }, reverse('monthly_detail', args=[2025, 1])),
         ]
         for name, args, method, payload, fallback in cases:
@@ -141,9 +143,9 @@ class TransactionEndpointSecurityTests(TestCase):
                                       ('/purchases/?search=food&page=2', '/purchases/?search=food&page=2')]:
             for method in ['get', 'post']:
                 with self.subTest(destination=destination, method=method), transaction.atomic():
-                    recurring = RecurringPurchase.objects.create(user=self.user, item='Original', amount='10', category=category)
+                    recurring = RecurringPurchase.objects.create(activity_kind="expense", user=self.user, item='Original', amount='10', category=category)
                     response = getattr(self.client, method)(reverse('recurring_purchase_list'),
-                                                            {'next': destination, 'item': 'New', 'amount': '15', 'category': category.pk})
+                                                            {'activity_kind': 'expense', 'next': destination, 'item': 'New', 'amount': '15', 'category': category.pk})
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(response.context['next'], expected)
                     self.assertContains(response, f'name="next" value="{escape(expected)}"')

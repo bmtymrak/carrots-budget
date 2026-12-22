@@ -1,11 +1,11 @@
 {% load static %}
 <div class="modal-content-header"><h2>Add a purchase</h2><p>Purchases submitted together share one receipt.</p></div>
-<form class="purchase-create-form" data-behavior="purchase-create" data-trash-url="{% static 'images/trash.svg' %}" hx-post='{% url "purchase_create" %}' method="POST">
+<form class="purchase-create-form" data-behavior="purchase-create" data-trash-url="{% static 'images/trash.svg' %}" hx-target="#modal-content" hx-post='{% url "purchase_create" %}' method="POST">
     {% csrf_token %}
     {{ purchase_formset.management_form }}
     <div class="modal-content-body">
-        <div class="modal-errors">{{ purchase_formset.non_form_errors }}</div>
-        <div class="purchase-ledger-head" aria-hidden="true"><span>Date</span><span>Purchase</span><span>Amount</span><span>Source</span><span>Location</span><span>Category</span><span>Subcategory</span><span>Savings</span><span>Notes</span><span></span></div>
+        <div class="modal-errors">{{ purchase_formset.non_form_errors }}{% for line in purchase_formset %}{{ line.non_field_errors }}{% endfor %}</div>
+        <div class="purchase-ledger-head" aria-hidden="true"><span>Date</span><span>Purchase</span><span>Amount</span><span>Source</span><span>Location</span><span>Category</span><span>Subcategory</span><span>Activity</span><span>Notes</span><span></span></div>
         <div data-purchase-rows>
         {% for form in purchase_formset %}
             <div class="purchase-entry{% if not forloop.first and not form.has_changed %} hidden{% endif %}" data-purchase-row>
@@ -24,7 +24,7 @@
                     {% endif %}
                     <div class="modal-field">{{ form.category.errors }}{{ form.category.label_tag }}{{ form.category }}</div>
                     <div class="modal-field">{{ form.subcategory.errors }}{{ form.subcategory.label_tag }}{{ form.subcategory }}</div>
-                    <div class="modal-field modal-field--check">{{ form.savings.errors }}{{ form.savings }}{{ form.savings.label_tag }}</div>
+                    {% if form.activity_kind %}<div class="modal-field">{{ form.activity_kind.errors }}{{ form.activity_kind.label_tag }}{{ form.activity_kind }}</div>{% endif %}
                     <div class="modal-field">{{ form.notes.errors }}{{ form.notes.label_tag }}{{ form.notes }}</div>
                 </div>
                 {% if not forloop.first %}<button class="remove-purchase remove-purchase--desktop" type="button" data-remove-purchase aria-label="Remove purchase {{ forloop.counter }}"><img src="{% static "images/trash.svg" %}" alt="" aria-hidden="true"></button>{% endif %}
@@ -40,4 +40,3 @@
         <button id="submit-button" class="button-create" type="submit">Add purchase</button>
     </div>
 </form>
-<script src="{% static 'js/app/pages/purchase-create.js' %}"></script>

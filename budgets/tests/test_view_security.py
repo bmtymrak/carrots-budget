@@ -217,11 +217,13 @@ class BudgetEndpointSecurityTests(TestCase):
         self.assertEqual(rollover.amount, Decimal('100.00'))
 
     def test_rollover_missing_records_and_inconsistent_owners_are_404(self):
-        from django.db import transaction
+        from django.db import transaction, models
         for category, year in [(self.category, self.other_yearly_budget),
                                (self.other_category, self.yearly_budget)]:
             with self.subTest(category=category), transaction.atomic():
-                rollover = Rollover.objects.create(user=self.user, category=category, yearly_budget=year, amount='5')
+                # Simulate preexisting corruption to exercise the endpoint's owner filter.
+                rollover = Rollover(user=self.user, category=category, yearly_budget=year, amount='5')
+                models.Model.save(rollover)
                 response = self.client.post(reverse('rollover_update'), json.dumps({
                     'amount': '10', 'category': category.name, 'year': year.date.year,
                 }), content_type='application/json')

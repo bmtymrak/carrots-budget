@@ -1,7 +1,7 @@
 from django import forms
 from django.forms import BaseFormSet, BaseModelFormSet, ModelForm, formset_factory, modelformset_factory
 
-from .models import Purchase, Category, Subcategory, Income, RecurringPurchase, Receipt
+from .models import ActivityKind, Purchase, Category, Subcategory, Income, RecurringPurchase, Receipt
 from budgets.models import BudgetItem, YearlyBudget
 
 
@@ -9,7 +9,19 @@ def date_picker_widget(attrs=None):
     return forms.DateInput(attrs={"type": "date", **(attrs or {})})
 
 
+def validate_savings_fields(form, kind):
+    if kind not in (ActivityKind.CONTRIBUTION, ActivityKind.SAVINGS_PURCHASE):
+        return
+    if "category" not in form.errors and not form.cleaned_data.get("category"):
+        form.add_error("category", "Choose a savings category.")
+    amount = form.cleaned_data.get("amount")
+    if "amount" not in form.errors and (amount is None or amount <= 0):
+        form.add_error("amount", "Enter a savings amount greater than zero.")
+
+
 class PurchaseForm(ModelForm):
+    activity_kind = forms.ChoiceField(choices=[("", "Choose savings action (spending needs no choice)"), *ActivityKind.choices], required=False, label="Activity")
+
     def __init__(self, *args, **kwargs):
         self.user = kwargs.pop("user")
         self.date = kwargs.pop("date", None)
@@ -61,7 +73,16 @@ class PurchaseForm(ModelForm):
             self.fields["date"].widget = date_picker_widget(
                 {"placeholder": "Date", "size": "10"}
             )
-        self.fields["savings"].label = "Savings"
+        self.instance.user = self.user
+
+    def clean(self):
+        cleaned = super().clean()
+        # Ordinary entries need no extra choice. Savings categories still require
+        # a compatible explicit action at the serialized save boundary.
+        if "activity_kind" not in self.errors and not cleaned.get("activity_kind"):
+            cleaned["activity_kind"] = self.instance.activity_kind or ActivityKind.EXPENSE
+        validate_savings_fields(self, cleaned.get("activity_kind"))
+        return cleaned
 
     class Meta:
         model = Purchase
@@ -73,7 +94,7 @@ class PurchaseForm(ModelForm):
             "location",
             "category",
             "subcategory",
-            "savings",
+            "activity_kind",
             "notes",
         ]
 
@@ -87,7 +108,7 @@ class ReceiptForm(ModelForm):
 class ReceiptPurchaseForm(PurchaseForm):
     class Meta:
         model = Purchase
-        fields = ["item", "amount", "category", "subcategory", "savings", "notes"]
+        fields = ["item", "amount", "category", "subcategory", "activity_kind", "notes"]
 
 
 class BaseReceiptPurchaseFormSet(BaseModelFormSet):
@@ -140,12 +161,20 @@ class IncomeForm(ModelForm):
 
 
 class RecurringPurchaseForm(ModelForm):
+    activity_kind = forms.ChoiceField(choices=ActivityKind.choices, label="Activity")
+
+    def clean(self):
+        cleaned = super().clean()
+        validate_savings_fields(self, cleaned.get("activity_kind"))
+        return cleaned
+
     def __init__(self, *args, **kwargs):
         self.user = kwargs.pop("user")
         super().__init__(*args, **kwargs)
         self.fields["category"].queryset = Category.objects.filter(user=self.user)
         self.fields["category"].empty_label = "Category"
-        
+        self.instance.user = self.user
+
         self.fields["item"].widget.attrs.update(placeholder="Item", size="20")
         self.fields["amount"].widget.attrs.update(placeholder="Amount")
         self.fields["source"].widget.attrs.update(placeholder="Source", size="20")
@@ -162,12 +191,14 @@ class RecurringPurchaseForm(ModelForm):
             "location",
             "notes",
             "is_active",
+            "activity_kind",
         ]
 
 
 class RecurringPurchaseAddRowForm(forms.Form):
     selected = forms.BooleanField(required=False)
     recurring_purchase_id = forms.IntegerField(widget=forms.HiddenInput)
+    expected_kind = forms.CharField(widget=forms.HiddenInput, required=False)
     date = forms.DateField(required=False)
     amount = forms.DecimalField(
         required=False,
@@ -220,6 +251,7 @@ class RecurringPurchaseAddRowForm(forms.Form):
 
         self.initial.setdefault("selected", False)
         self.initial.setdefault("recurring_purchase_id", self.recurring_purchase.id)
+        self.initial.setdefault("expected_kind", self.recurring_purchase.activity_kind)
         self.initial.setdefault("date", row_values["date"])
         self.initial.setdefault("amount", row_values["amount"])
         self.initial.setdefault("source", row_values["source"])
@@ -238,10 +270,15 @@ class RecurringPurchaseAddRowForm(forms.Form):
         if not cleaned_data.get("selected"):
             return cleaned_data
 
+        if cleaned_data.get("expected_kind") != self.recurring_purchase.activity_kind:
+            raise forms.ValidationError(
+                "The activity type changed. Reopen the list and review this purchase."
+            )
         for field_name in ["date", "category"]:
             if cleaned_data.get(field_name) in (None, ""):
                 self.add_error(field_name, "This field is required.")
 
+        validate_savings_fields(self, self.recurring_purchase.activity_kind)
         submitted_date = cleaned_data.get("date")
         if submitted_date and (
             submitted_date.year != self.purchase_date.year

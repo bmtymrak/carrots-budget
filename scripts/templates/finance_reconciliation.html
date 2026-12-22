@@ -1,0 +1,14 @@
+{% extends "finance_base.html" %}
+{% block title %}Reconciliation{% endblock %}
+{% block heading %}<h1>Migration reconciliation</h1>{% endblock %}
+{% block body %}
+<section><b>{% if dry_run %}Dry run · no database saved{% else %}Build · verify the output checksum before cutover{% endif %}</b>
+<p>SQLite integrity, foreign keys, record preservation and six totals per report passed through purchases 0013. These checks verify the arithmetic under the approved classifications. Review the differences below before deploying.</p>
+{% for kind,count in counts.items %}{{ kind }} × {{ count }}{% if not forloop.last %} · {% endif %}{% endfor %} (includes recurring definitions)</section>
+<h2>Reviewed changes</h2>
+{% for item in plan.repairs %}<details><summary>{{ item.title }}</summary>{{ item.message }}</details>{% empty %}No repairs.{% endfor %}
+<h2>{{ comparisons|length }} budget reports</h2>
+<p>Old spending and gross additions use the pre-PR-2A rules. Annual spending now includes uncategorized purchases. A new allocation can bring a previously unmatched entry into a report. Purchases from savings now count toward total spending and no longer count as additions. Highlighted rows have a change in spending or additions.</p>
+<div class="wrap"><table><thead><tr><th>Owner</th><th>Period</th><th>Old spent</th><th>Now spent</th><th>Old added</th><th>Now added</th><th>Contributed</th><th>From savings</th><th>Total spent</th><th>Plan used</th></tr></thead>
+<tbody>{% for r in comparisons %}<tr{% if r.old_spent != r.spent or r.old_added != r.added %} class="warning"{% endif %}><td>{{ r.owner }}</td><td>{{ r.period }}</td><td>{{ r.old_spent|floatformat:"2u" }}</td><td>{{ r.spent|floatformat:"2u" }}</td><td>{{ r.old_added|floatformat:"2u" }}</td><td>{{ r.added|floatformat:"2u" }}</td><td>{{ r.contributions|floatformat:"2u" }}</td><td>{{ r.withdrawals|floatformat:"2u" }}</td><td>{{ r.total_spent|floatformat:"2u" }}</td><td>{{ r.plan_usage|floatformat:"2u" }}</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

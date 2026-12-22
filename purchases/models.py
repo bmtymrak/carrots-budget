@@ -4,7 +4,16 @@ from django.db.models.fields.related import ForeignKey
 from django.core.exceptions import ValidationError
 
 
-class Category(models.Model):
+from .finance import FinanceModel
+
+
+class ActivityKind(models.TextChoices):
+    EXPENSE = "expense", "Ordinary expense"
+    CONTRIBUTION = "contribution", "Contribution to savings"
+    SAVINGS_PURCHASE = "savings_purchase", "Purchase from savings"
+
+
+class Category(FinanceModel):
     name = models.CharField(db_index=True, max_length=250, blank=False)
     rollover = models.BooleanField(null=False, default=False)
     notes = models.TextField(blank=True)
@@ -45,7 +54,7 @@ class Subcategory(models.Model):
         ]
 
 
-class Receipt(models.Model):
+class Receipt(FinanceModel):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -69,7 +78,9 @@ class Receipt(models.Model):
         ]
 
 
-class Purchase(models.Model):
+class Purchase(FinanceModel):
+    activity_kind = models.CharField(max_length=20, choices=ActivityKind.choices)
+
     item = models.CharField(max_length=250, blank=True)
     date = models.DateField(db_index=True, null=True, default=None)
     user = models.ForeignKey(
@@ -90,7 +101,7 @@ class Purchase(models.Model):
     location = models.CharField(max_length=250, blank=True)
     category = models.ForeignKey(
         Category,
-        on_delete=models.SET_NULL,
+        on_delete=models.RESTRICT,
         null=True,
         blank=True,
         related_name="purchases",
@@ -131,11 +142,11 @@ class Purchase(models.Model):
         super().clean()
         self._validate_receipt_owner()
 
-    def save(self, *args, **kwargs):
-        self._validate_receipt_owner()
-        return super().save(*args, **kwargs)
-    
     class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(activity_kind__isnull=True) | models.Q(activity_kind__in=ActivityKind.values), name="purchase_valid_activity"),
+            models.CheckConstraint(condition=(models.Q(activity_kind__isnull=True) | models.Q(activity_kind=ActivityKind.EXPENSE) | models.Q(amount__isnull=False, amount__gt=0, category__isnull=False, date__isnull=False)), name="purchase_positive_savings"),
+        ]
         indexes = [
             models.Index(fields=['user', 'date'], name='idx_purchase_user_date'),
             models.Index(fields=['user', 'category', 'date'], name='idx_purchase_user_cat_date'),
@@ -144,7 +155,7 @@ class Purchase(models.Model):
         ]
 
 
-class Income(models.Model):
+class Income(FinanceModel):
     user = ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -173,7 +184,9 @@ class Income(models.Model):
         ]
 
 
-class RecurringPurchase(models.Model):
+class RecurringPurchase(FinanceModel):
+    activity_kind = models.CharField(max_length=20, choices=ActivityKind.choices)
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -184,7 +197,7 @@ class RecurringPurchase(models.Model):
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     category = models.ForeignKey(
         Category,
-        on_delete=models.PROTECT,
+        on_delete=models.RESTRICT,
         related_name="recurring_purchases",
     )
     source = models.CharField(max_length=250, blank=True)
@@ -198,6 +211,10 @@ class RecurringPurchase(models.Model):
         return f"{self.item} ({self.category.name})"
 
     class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(activity_kind__isnull=True) | models.Q(activity_kind__in=ActivityKind.values), name="recurringpurchase_valid_activity"),
+            models.CheckConstraint(condition=(models.Q(activity_kind__isnull=True) | models.Q(activity_kind=ActivityKind.EXPENSE) | models.Q(amount__isnull=False, amount__gt=0, category__isnull=False)), name="recurringpurchase_positive_savings"),
+        ]
         ordering = ["item"]
         indexes = [
             models.Index(fields=["user", "is_active"], name="idx_recurring_user_active"),

@@ -101,6 +101,7 @@ class TestYearlyBudgetDetailViewComprehensive(TestCase):
         PurchaseFactory(
             user=self.user,
             category=self.cat_vacation,
+            activity_kind="contribution",
             date=datetime.date(self.year, 1, 15),
             amount=Decimal("50.00")
         )
@@ -123,9 +124,9 @@ class TestYearlyBudgetDetailViewComprehensive(TestCase):
         food_item = next(item for item in context["budget_items_combined"] if item["category__name"] == "Food")
         self.assertEqual(food_item["amount_total"], Decimal("6000.00"))
         self.assertEqual(food_item["spent"], Decimal("100.00"))
-        # diff (remaining) -> amount_total - spent + income + rollover
-        # 6000 - 100 + 0 + 50 = 5950
-        self.assertEqual(food_item["diff"], Decimal("5950.00"))
+        # Current-year remaining excludes rollover; the fund includes it.
+        self.assertEqual(food_item["diff"], Decimal("5900.00"))
+        self.assertEqual(food_item["fund_balance"], Decimal("5950.00"))
 
         # Assertions for Vacation (Savings)
         vacation_item = next(item for item in context["savings_items_combined"] if item["category__name"] == "Vacation")
