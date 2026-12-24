@@ -1378,6 +1378,68 @@ class ExpenseSourceViewTests(TestCase):
         self.assertEqual(manage_response.status_code, 404)
         self.assertEqual(toggle_response.status_code, 404)
 
+    def test_use_previous_month_starts_a_fresh_checklist(self):
+        bank = self.create_source("Bank")
+        card = self.create_source("Card")
+        bank.monthly_sources.update(
+            is_checked=True,
+            checked_at=datetime.datetime(2026, 1, 20, tzinfo=datetime.timezone.utc),
+            notes="Reconciled",
+        )
+        self.create_source("Closed").monthly_sources.update(is_included=False)
+        self.create_source("Private", user=self.other_user)
+        url = self.manage_url(month=2)
+        self.assertContains(self.client.get(url), "Use all sources from January 2026")
+        self.assertFalse(self.february.monthly_expense_sources.exists())
+
+        response = self.client.post(
+            url, {"action": "use_previous_month"}, HTTP_HX_REQUEST="true"
+        )
+        self.assertEqual(response["HX-Redirect"], self.monthly_url(month=2))
+        self.assertCountEqual(
+            self.february.monthly_expense_sources.values_list(
+                "expense_source_id", "is_included", "is_checked", "checked_at", "notes"
+            ),
+            [(bank.pk, True, False, None, ""), (card.pk, True, False, None, "")],
+        )
+        january_bank = bank.monthly_sources.get(monthly_budget=self.january)
+        self.assertEqual(january_bank.notes, "Reconciled")
+        self.assertTrue(january_bank.is_checked)
+        self.assertNotContains(self.client.get(url), "use_previous_month")
+
+    def test_previous_month_action_respects_prior_setup_even_after_removal(self):
+        self.create_source("Bank")
+        card = self.create_source("Card", months=(1, 2))
+        url = self.manage_url(month=2)
+        for included in (True, False):
+            rows = self.february.monthly_expense_sources
+            rows.update(is_included=included, notes="Keep")
+            self.assertNotContains(self.client.get(url), "use_previous_month")
+            self.client.post(url, {"action": "use_previous_month"})
+            row = rows.get()
+            self.assertEqual(row.expense_source_id, card.pk)
+            self.assertEqual(row.is_included, included)
+            self.assertEqual(row.notes, "Keep")
+
+    def test_previous_month_does_not_skip_an_empty_month(self):
+        self.create_source("January only")
+        url = self.manage_url(month=3)
+        self.assertNotContains(self.client.get(url), "use_previous_month")
+        self.client.post(url, {"action": "use_previous_month"})
+        self.assertEqual(MonthlyExpenseSource.objects.count(), 1)
+
+    def test_january_can_use_december_sources(self):
+        YearlyBudget.objects.create(user=self.user, date=datetime.date(2025, 1, 1))
+        december = self.user.monthly_budgets.get(date=datetime.date(2025, 12, 1))
+        source = self.create_source("Bank", months=())
+        source.monthly_sources.create(monthly_budget=december)
+        self.assertContains(
+            self.client.get(self.manage_url()), "Use all sources from December 2025"
+        )
+        response = self.client.post(self.manage_url(), {"action": "use_previous_month"})
+        self.assertRedirects(response, self.monthly_url())
+        self.assertEqual(self.january.monthly_expense_sources.get().expense_source, source)
+
     def test_source_added_in_february_is_not_added_to_earlier_months(self):
         response = self.client.post(
             self.manage_url(month=2),
