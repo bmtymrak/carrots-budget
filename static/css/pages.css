@@ -959,6 +959,10 @@
     margin: 8px 0 18px;
 }
 
+.expense-source-copy-form {
+    margin-bottom: var(--space-lg);
+}
+
 .expense-source-create-form {
     max-width: none;
     margin: 0;

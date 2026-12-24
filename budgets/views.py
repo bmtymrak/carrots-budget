@@ -519,6 +519,20 @@ def _expense_source_redirect(request, next_url):
     return redirect(next_url)
 
 
+def _previous_expense_sources(monthly_budget):
+    start = monthly_budget.date.replace(day=1)
+    if start == datetime.date.min:
+        return MonthlyExpenseSource.objects.none()
+    previous_start = (start - datetime.timedelta(days=1)).replace(day=1)
+    return MonthlyExpenseSource.objects.filter(
+        monthly_budget__user_id=monthly_budget.user_id,
+        monthly_budget__date__gte=previous_start,
+        monthly_budget__date__lt=start,
+        expense_source__user_id=monthly_budget.user_id,
+        is_included=True,
+    )
+
+
 def _expense_source_modal_context(
     request,
     monthly_budget,
@@ -534,6 +548,13 @@ def _expense_source_modal_context(
             monthly_budget=monthly_budget,
         )
     }
+    previous_source_month = None
+    if not monthly_sources_by_source_id:
+        previous_source_month = (
+            _previous_expense_sources(monthly_budget)
+            .values_list("monthly_budget__date", flat=True)
+            .first()
+        )
     included_sources = [
         source
         for source in user_sources
@@ -564,6 +585,7 @@ def _expense_source_modal_context(
     return {
         "monthly_budget": monthly_budget,
         "create_form": create_form,
+        "previous_source_month": previous_source_month,
         "included_expense_source_rows": build_source_rows(included_sources),
         "available_expense_source_rows": build_source_rows(available_sources),
         "next": next_url,
@@ -580,6 +602,24 @@ def expense_source_manage(request, year, month):
 
     if request.method == "POST":
         action = request.POST.get("action")
+        if action == "use_previous_month":
+            with transaction.atomic():
+                # Removed sources also count as prior setup. Preserve their history.
+                if not monthly_budget.monthly_expense_sources.exists():
+                    source_ids = _previous_expense_sources(monthly_budget).values_list(
+                        "expense_source_id", flat=True
+                    )
+                    MonthlyExpenseSource.objects.bulk_create(
+                        [
+                            MonthlyExpenseSource(
+                                monthly_budget=monthly_budget,
+                                expense_source_id=source_id,
+                            )
+                            for source_id in source_ids
+                        ],
+                        ignore_conflicts=True,
+                    )
+            return _expense_source_redirect(request, next_url)
         if action == "create":
             create_form = ExpenseSourceForm(request.POST, user=request.user)
             if create_form.is_valid():

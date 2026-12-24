@@ -11,8 +11,25 @@
     <p class="expense-source-modal-intro">
         Choose which reusable sources appear in {{ monthly_budget.date|date:"F Y" }}.
         Adding or removing a source affects only this month. Renaming a source
-        changes its name in every month; checkmarks and notes remain month-specific.
+        changes its name in every month. Checkmarks and notes remain month-specific.
     </p>
+
+    {% if previous_source_month %}
+        <form
+            class="expense-source-copy-form"
+            method="post"
+            action="{% url 'expense_source_manage' year=monthly_budget.date.year month=monthly_budget.date.month %}"
+            hx-post="{% url 'expense_source_manage' year=monthly_budget.date.year month=monthly_budget.date.month %}"
+            hx-target="#modal-content"
+        >
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ next }}">
+            <input type="hidden" name="action" value="use_previous_month">
+            <button class="button-create" type="submit">
+                Use all sources from {{ previous_source_month|date:"F Y" }}
+            </button>
+        </form>
+    {% endif %}
 
     <form
         class="form-grid expense-source-create-form"
