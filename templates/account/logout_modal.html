@@ -1,0 +1,11 @@
+<form method="post" action="{% url 'account_logout' %}">
+    {% csrf_token %}
+    <div class="modal-content-header"><h2>Log out?</h2></div>
+    <div class="modal-content-body">
+        <p>You will need to log in again to get back to your budgets.</p>
+    </div>
+    <div class="modal-content-footer">
+        <button class="modal-cancel" type="button" data-modal-close>Cancel</button>
+        <button type="submit" class="button-create">Log out</button>
+    </div>
+</form>
